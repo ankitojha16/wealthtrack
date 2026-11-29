@@ -7,6 +7,7 @@ export async function generateStaticParams() {
     { slug: 'loan-planner' },
     { slug: 'net-worth' },
     { slug: 'financial-health' },
+    { slug: 'currency-converter' },
   ];
 }
 
@@ -23,6 +24,8 @@ export default function ToolRedirectPage({ params }: Props) {
     redirect('/loans');
   } else if (params.slug === 'net-worth' || params.slug === 'financial-health') {
     redirect('/reports');
+  } else if (params.slug === 'currency-converter') {
+    redirect('/tools/currency-converter');
   } else {
     notFound();
   }

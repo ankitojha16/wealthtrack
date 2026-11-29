@@ -1,4 +1,4 @@
-import type { FinancialHealthBreakdown } from '../../types/index.ts';
+import type { FinancialHealthBreakdown, Transaction } from '../../types/index.ts';
 
 /**
  * 1. EMI Calculator
@@ -1171,5 +1171,166 @@ export function calculateFIRE(
     targetMonthlyExpenseAtRetirement: Math.round(annualExpensesAtRetirement / 12),
     trajectory,
     canRetireNow,
+  };
+}
+
+/**
+ * 23. Subscriptions & Recurring Commitments Detector
+ */
+export interface DetectedSubscription {
+  id: string;
+  name: string;
+  amount: number;
+  annualAmount: number;
+  category: string;
+  isExplicit: boolean;
+  frequency: 'monthly';
+  latestDate: string;
+  count: number;
+}
+
+export interface SubscriptionsSummary {
+  subscriptions: DetectedSubscription[];
+  totalMonthlyBurn: number;
+  totalAnnualCost: number;
+  count: number;
+}
+
+export function detectSubscriptions(transactions: Transaction[]): SubscriptionsSummary {
+  const seriesMap = new Map<string, { latestTx: Transaction; count: number; isExplicit: boolean }>();
+
+  transactions
+    .filter((t) => t.type === 'expense' && t.amount > 0)
+    .forEach((t) => {
+      const descLower = (t.description || t.category || '').toLowerCase().trim();
+      const isExplicit = Boolean(t.isRecurring);
+      const hasKeyword = /netflix|spotify|prime|youtube|hotstar|gym|wifi|broadband|rent|electricity|water|gas|insurance|icloud|google|adobe|patreon|sip|duolingo|aws|chatgpt|openai|hulu|disney|apple/i.test(
+        descLower
+      );
+
+      if (isExplicit || hasKeyword) {
+        const key = descLower;
+        const existing = seriesMap.get(key);
+        if (!existing || new Date(t.date).getTime() > new Date(existing.latestTx.date).getTime()) {
+          seriesMap.set(key, {
+            latestTx: t,
+            count: (existing?.count || 0) + 1,
+            isExplicit: isExplicit || Boolean(existing?.isExplicit),
+          });
+        } else {
+          existing.count += 1;
+          if (isExplicit) existing.isExplicit = true;
+        }
+      }
+    });
+
+  const subscriptions: DetectedSubscription[] = Array.from(seriesMap.entries())
+    .map(([_, { latestTx, count, isExplicit }]) => ({
+      id: latestTx.id,
+      name: latestTx.description?.trim() || latestTx.category,
+      amount: latestTx.amount,
+      annualAmount: latestTx.amount * 12,
+      category: latestTx.category,
+      isExplicit,
+      frequency: 'monthly' as const,
+      latestDate: latestTx.date,
+      count,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const totalMonthlyBurn = subscriptions.reduce((sum, s) => sum + s.amount, 0);
+
+  return {
+    subscriptions,
+    totalMonthlyBurn,
+    totalAnnualCost: totalMonthlyBurn * 12,
+    count: subscriptions.length,
+  };
+}
+
+/**
+ * 24. Emergency Runway & Cash Cushion Analysis
+ * Calculates true survival runway: Liquid Assets / (Monthly Expenses + Monthly Loan EMIs)
+ */
+export type EmergencyRunwayTier = 'critical' | 'tight' | 'adequate' | 'rock_solid';
+
+export interface EmergencyRunwayAnalysis {
+  liquidAssets: number;
+  monthlyExpenses: number;
+  monthlyEmi: number;
+  trueMonthlyBurn: number;
+  runwayMonths: number;
+  target3Months: number;
+  target6Months: number;
+  gapTo3Months: number;
+  gapTo6Months: number;
+  tier: EmergencyRunwayTier;
+  tierLabel: string;
+  tierColor: string;
+  recommendation: string;
+}
+
+export function calculateEmergencyRunway(
+  liquidAssets: number,
+  monthlyExpenses: number,
+  monthlyEmi: number = 0
+): EmergencyRunwayAnalysis {
+  const safeLiquid = Math.max(0, liquidAssets || 0);
+  const safeExpenses = Math.max(0, monthlyExpenses || 0);
+  const safeEmi = Math.max(0, monthlyEmi || 0);
+  const trueMonthlyBurn = safeExpenses + safeEmi;
+
+  let runwayMonths = 0;
+  if (trueMonthlyBurn > 0) {
+    runwayMonths = Math.round((safeLiquid / trueMonthlyBurn) * 10) / 10;
+  } else if (safeLiquid > 0) {
+    runwayMonths = 99;
+  }
+
+  const target3Months = Math.round(trueMonthlyBurn * 3);
+  const target6Months = Math.round(trueMonthlyBurn * 6);
+  const gapTo3Months = Math.max(0, target3Months - safeLiquid);
+  const gapTo6Months = Math.max(0, target6Months - safeLiquid);
+
+  let tier: EmergencyRunwayTier = 'critical';
+  let tierLabel = 'Critical Risk (< 1 Mo)';
+  let tierColor = 'text-rose-500';
+  let recommendation =
+    'Your liquid reserve covers less than 1 month of living expenses + loan EMIs. Prioritize saving an emergency buffer immediately.';
+
+  if (runwayMonths >= 6) {
+    tier = 'rock_solid';
+    tierLabel = 'Rock Solid Safety Cushion (6+ Mos)';
+    tierColor = 'text-emerald-500';
+    recommendation =
+      'Excellent financial cushion! Your reserves fully protect against job loss, health emergencies, or unexpected market shocks.';
+  } else if (runwayMonths >= 3) {
+    tier = 'adequate';
+    tierLabel = 'Adequate Runway (3-6 Mos)';
+    tierColor = 'text-sky-500';
+    recommendation =
+      'Good foundation covering essential living expenses. Aim to gradually build towards a full 6-month buffer for total security.';
+  } else if (runwayMonths >= 1) {
+    tier = 'tight';
+    tierLabel = 'Tight Cash Cushion (1-3 Mos)';
+    tierColor = 'text-amber-500';
+    recommendation =
+      'Buffer is below the recommended 3-month threshold. Channel discretionary savings into high-yield liquid funds to bolster reserves.';
+  }
+
+  return {
+    liquidAssets: safeLiquid,
+    monthlyExpenses: safeExpenses,
+    monthlyEmi: safeEmi,
+    trueMonthlyBurn,
+    runwayMonths,
+    target3Months,
+    target6Months,
+    gapTo3Months,
+    gapTo6Months,
+    tier,
+    tierLabel,
+    tierColor,
+    recommendation,
   };
 }

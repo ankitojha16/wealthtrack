@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { PieChart, CreditCard, ShieldCheck, Activity, ArrowRight, Sparkles, Flame } from 'lucide-react';
+import { PieChart, CreditCard, ShieldCheck, Activity, ArrowRight, Sparkles, Flame, Coins } from 'lucide-react';
 
 export default function ToolsCatalogPage() {
   const tools = [
@@ -13,6 +13,14 @@ export default function ToolsCatalogPage() {
       icon: Flame,
       href: '/tools/fire-simulator',
       color: '#f97316',
+    },
+    {
+      slug: 'currency-converter',
+      title: 'Multi-Currency Exchange Engine',
+      description: 'Instant mid-market currency conversions across 9 global reserve currencies with full cross-rates matrix.',
+      icon: Coins,
+      href: '/tools/currency-converter',
+      color: '#0284c7',
     },
     {
       slug: 'budget-planner',

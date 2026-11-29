@@ -11,6 +11,7 @@ import { Modal } from '@/components/common/Modal';
 import { exportTransactionsCSV } from '@/lib/export-import';
 import { CSVImportModal } from '@/components/budget/CSVImportModal';
 import { SubscriptionsManager } from '@/components/budget/SubscriptionsManager';
+import { RecurringBurnCard } from '@/components/budget/RecurringBurnCard';
 import {
   PieChart,
   Plus,
@@ -285,6 +286,14 @@ export default function BudgetPage() {
           </div>
         )}
       </div>
+
+      {/* Recurring Commitments & Subscriptions Fixed Overhead Banner */}
+      <RecurringBurnCard
+        transactions={transactions}
+        monthlyIncome={monthlyIncome}
+        currencySymbol={settings.currencySymbol}
+        onOpenSubscriptionsManager={() => setIsSubscriptionsOpen(true)}
+      />
 
       {/* Category Budgets Grid & Spending Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">

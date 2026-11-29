@@ -63,6 +63,7 @@ interface FinanceContextType {
   totalAssets: number;
   totalLiabilities: number;
   netWorth: number;
+  liquidAssets: number;
   totalInvested: number;
   totalInvestmentValue: number;
   totalInvestmentGain: number;
@@ -1079,6 +1080,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       totalAssets,
       totalLiabilities,
       netWorth,
+      liquidAssets,
       totalInvested,
       totalInvestmentValue,
       totalInvestmentGain,
@@ -1141,6 +1143,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       totalAssets,
       totalLiabilities,
       netWorth,
+      liquidAssets,
       totalInvested,
       totalInvestmentValue,
       totalInvestmentGain,

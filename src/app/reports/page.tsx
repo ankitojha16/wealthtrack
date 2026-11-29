@@ -7,6 +7,7 @@ import { LineTrendChart } from '@/components/charts/LineTrendChart';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { BarComparisonChart } from '@/components/charts/BarComparisonChart';
 import { TaxRegimeComparator } from '@/components/reports/TaxRegimeComparator';
+import { calculateEmergencyRunway } from '@/lib/calculations';
 import {
   FileBarChart2,
   Calendar,
@@ -42,10 +43,16 @@ export default function ReportsPage() {
     monthlyIncome,
     monthlyExpenses,
     monthlySavings,
+    liquidAssets,
     financialHealth,
     settings,
     recordCurrentSnapshot,
   } = useFinance();
+
+  const emergencyRunway = React.useMemo(
+    () => calculateEmergencyRunway(liquidAssets, monthlyExpenses, totalMonthlyEmi),
+    [liquidAssets, monthlyExpenses, totalMonthlyEmi]
+  );
 
   const [activeTab, setActiveTab] = useState<'overview' | 'monthly' | 'health' | 'tax'>('overview');
 
@@ -683,17 +690,17 @@ export default function ReportsPage() {
                 </p>
               </div>
 
-              {/* Pillar 3: Emergency Fund */}
+              {/* Pillar 3: Emergency Fund & Runway */}
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 space-y-2">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="font-bold text-slate-800 dark:text-slate-200">3. Emergency Reserve</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">3. Emergency Reserve & Runway</span>
                   <span className="font-bold text-sky-600">{financialHealth.emergencyFundScore}/100</span>
                 </div>
                 <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                   <div className="h-full bg-sky-500 rounded-full" style={{ width: `${financialHealth.emergencyFundScore}%` }} />
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Buffer covers <strong>{financialHealth.metrics.emergencyFundMonths} months</strong> of expenses
+                  Runway: <strong>{emergencyRunway.runwayMonths.toFixed(1)} months</strong> ({formatCurrency(emergencyRunway.liquidAssets, { symbol: settings.currencySymbol, compact: true })} cash vs {formatCurrency(emergencyRunway.trueMonthlyBurn, { symbol: settings.currencySymbol, compact: true })}/mo burn)
                 </p>
               </div>
 
@@ -766,8 +773,8 @@ export default function ReportsPage() {
                 <p className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                   <span>
-                    Your liquid assets currently cover approximately {financialHealth.metrics.emergencyFundMonths} months of
-                    your entered monthly expenses.
+                    Your liquid cash ({formatCurrency(emergencyRunway.liquidAssets, { symbol: settings.currencySymbol })}) provides{' '}
+                    <strong>{emergencyRunway.runwayMonths.toFixed(1)} months</strong> of complete survival runway against your true monthly burn ({formatCurrency(emergencyRunway.trueMonthlyBurn, { symbol: settings.currencySymbol })}/mo including living costs and debt EMIs).
                   </span>
                 </p>
 

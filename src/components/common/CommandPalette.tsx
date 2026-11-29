@@ -25,6 +25,7 @@ import {
   FileSpreadsheet,
   Keyboard,
   Repeat,
+  ShieldCheck,
 } from 'lucide-react';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { downloadJSONBackup, exportTransactionsCSV, exportGoalsCSV } from '@/lib/export-import';
@@ -78,6 +79,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     { id: 'calc-swp', category: 'Calculators', title: 'SWP Calculator', subtitle: 'Systematic Withdrawal Plan for monthly cashflow', icon: Calculator, action: () => router.push('/calculators/swp') },
 
     // Navigation Additions
+    { id: 'nav-curr-converter', category: 'Navigation', title: 'Multi-Currency Converter', subtitle: 'Live conversion across 9 global reserve currencies (USD, INR, EUR, etc.)', icon: Coins, action: () => router.push('/tools/currency-converter') },
+    { id: 'nav-runway', category: 'Navigation', title: 'Emergency Runway & Cash Cushion', subtitle: 'Audit true survival months (expenses + debt EMIs)', icon: ShieldCheck, action: () => router.push('/reports') },
     { id: 'nav-subs', category: 'Navigation', title: 'Subscriptions & Recurring Burn', subtitle: 'Auto-detect and manage recurring services (Netflix, Rent, SIP)', icon: Repeat, action: () => router.push('/budget') },
 
     // Actions

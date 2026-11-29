@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { CALCULATORS } from '@/lib/data/calculators';
-import { Calculator, Search, ArrowRight, Sparkles, Flame, TrendingUp, CreditCard } from 'lucide-react';
+import { Calculator, Search, ArrowRight, Sparkles, Flame, TrendingUp, CreditCard, Coins } from 'lucide-react';
 
 export default function CalculatorsCatalogPage() {
   const [search, setSearch] = useState('');
@@ -47,7 +47,7 @@ export default function CalculatorsCatalogPage() {
       </div>
 
       {/* Featured Interactive Simulators */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-6xl mx-auto">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 max-w-7xl mx-auto">
         <Link
           href="/calculators/emi"
           className="p-5 rounded-3xl bg-gradient-to-br from-indigo-500/10 via-sky-500/5 to-cyan-500/10 dark:from-indigo-950/30 dark:via-sky-950/20 dark:to-cyan-950/30 border border-indigo-200/80 dark:border-indigo-900/50 shadow-sm hover:shadow-md transition-all flex items-center justify-between group"
@@ -59,14 +59,14 @@ export default function CalculatorsCatalogPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-black text-slate-900 dark:text-white">
-                  Loan & EMI Calculator
+                  Loan & EMI
                 </span>
                 <span className="text-[9px] uppercase font-black px-1.5 py-0.2 rounded bg-indigo-600 text-white">
                   Popular
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Home, Car & Personal loan EMIs with amortization schedule.
+                Home, Car & Personal loan EMIs.
               </p>
             </div>
           </div>
@@ -91,11 +91,36 @@ export default function CalculatorsCatalogPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Simulate Lean, Standard & Fat FIRE with safe withdrawal rates.
+                Retire early with 4% rule.
               </p>
             </div>
           </div>
           <ArrowRight className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 group-hover:translate-x-1 transition-transform" />
+        </Link>
+
+        <Link
+          href="/tools/currency-converter"
+          className="p-5 rounded-3xl bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-cyan-500/10 dark:from-emerald-950/30 dark:via-teal-950/20 dark:to-cyan-950/30 border border-emerald-200/80 dark:border-emerald-900/50 shadow-sm hover:shadow-md transition-all flex items-center justify-between group"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <Coins className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-black text-slate-900 dark:text-white">
+                  Currency Converter
+                </span>
+                <span className="text-[9px] uppercase font-black px-1.5 py-0.2 rounded bg-emerald-600 text-white">
+                  New
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                9 Global currencies & FX matrix.
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 group-hover:translate-x-1 transition-transform" />
         </Link>
 
         <Link
@@ -109,14 +134,14 @@ export default function CalculatorsCatalogPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-black text-slate-900 dark:text-white">
-                  Portfolio Rebalancer
+                  Rebalancer
                 </span>
                 <span className="text-[9px] uppercase font-black px-1.5 py-0.2 rounded bg-sky-600 text-white">
-                  New
+                  Pro
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Target vs actual asset allocation matrix with rebalancing trades.
+                Target vs actual portfolio drift.
               </p>
             </div>
           </div>

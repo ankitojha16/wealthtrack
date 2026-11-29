@@ -17,9 +17,10 @@ import {
 import Link from 'next/link';
 import { Modal } from '@/components/common/Modal';
 import { formatPercent, formatCurrency } from '@/lib/formatters';
+import { calculateEmergencyRunway } from '@/lib/calculations';
 
 export const FinancialHealthCard: React.FC = () => {
-  const { financialHealth, monthlyIncome, monthlyExpenses, settings } = useFinance();
+  const { financialHealth, monthlyIncome, monthlyExpenses, liquidAssets, totalMonthlyEmi, settings } = useFinance();
   const [showDrilldown, setShowDrilldown] = useState(false);
   const {
     score,
@@ -31,6 +32,11 @@ export const FinancialHealthCard: React.FC = () => {
     factors,
     metrics,
   } = financialHealth;
+
+  const emergencyRunway = React.useMemo(
+    () => calculateEmergencyRunway(liquidAssets, monthlyExpenses, totalMonthlyEmi),
+    [liquidAssets, monthlyExpenses, totalMonthlyEmi]
+  );
 
   const getScoreColor = (val: number) => {
     if (val >= 75) return 'text-emerald-500 stroke-emerald-500';
@@ -75,20 +81,17 @@ export const FinancialHealthCard: React.FC = () => {
           : 'Your debt obligations are well within safe thresholds.',
     },
     {
-      title: 'Emergency Fund',
+      title: 'Emergency Fund & Runway',
       score: emergencyFundScore,
-      metricLabel: `${(metrics?.emergencyFundMonths || 0).toFixed(1)} months of expenses`,
+      metricLabel: `${emergencyRunway.runwayMonths.toFixed(1)} mos runway (${formatCurrency(emergencyRunway.liquidAssets, { symbol: settings.currencySymbol, compact: true })} buffer)`,
       benchmark:
-        monthlyExpenses > 0
-          ? `Target: 3-6 mos (~${formatCurrency(monthlyExpenses * 6, { symbol: settings.currencySymbol, compact: true })})`
-          : 'Target: 3 to 6 months of mandatory expenses',
+        emergencyRunway.trueMonthlyBurn > 0
+          ? `Target: 3-6 mos (~${formatCurrency(emergencyRunway.target6Months, { symbol: settings.currencySymbol, compact: true })})`
+          : 'Target: 3 to 6 months of living expenses',
       icon: ShieldCheck,
       actionHref: '/goals',
       actionLabel: 'Fund Emergency Goal',
-      recommendation:
-        emergencyFundScore < 70
-          ? 'Build at least 3-6 months of liquid emergency funds in high-yield savings or liquid funds.'
-          : 'Solid emergency safety cushion established.',
+      recommendation: emergencyRunway.recommendation,
     },
     {
       title: 'Goal Velocity',
@@ -295,6 +298,62 @@ export const FinancialHealthCard: React.FC = () => {
             <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${getBadgeColor(score)}`}>
               {score >= 80 ? 'Excellent' : score >= 65 ? 'Good' : score >= 50 ? 'Moderate' : 'Action Needed'}
             </span>
+          </div>
+
+          {/* Emergency Survival Runway & Cash Cushion Audit Box */}
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-50 via-sky-50/20 to-slate-50 dark:from-slate-800/80 dark:via-sky-950/20 dark:to-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-sky-500" />
+                <h5 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                  Emergency Survival Runway Audit
+                </h5>
+              </div>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                emergencyRunway.tier === 'rock_solid'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : emergencyRunway.tier === 'adequate'
+                  ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                  : emergencyRunway.tier === 'tight'
+                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                  : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+              }`}>
+                {emergencyRunway.tierLabel}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
+                <span className="text-[10px] text-slate-400 block font-bold uppercase">Liquid Cash</span>
+                <span className="text-xs font-black text-slate-900 dark:text-white">
+                  {formatCurrency(emergencyRunway.liquidAssets, { symbol: settings.currencySymbol })}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
+                <span className="text-[10px] text-slate-400 block font-bold uppercase">True Monthly Burn</span>
+                <span className="text-xs font-black text-rose-600 dark:text-rose-400">
+                  {formatCurrency(emergencyRunway.trueMonthlyBurn, { symbol: settings.currencySymbol })}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
+                <span className="text-[10px] text-slate-400 block font-bold uppercase">Survival Runway</span>
+                <span className="text-xs font-black text-sky-600 dark:text-sky-400">
+                  {emergencyRunway.runwayMonths.toFixed(1)} Months
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
+                <span className="text-[10px] text-slate-400 block font-bold uppercase">6-Month Target</span>
+                <span className="text-xs font-black text-slate-900 dark:text-white">
+                  {formatCurrency(emergencyRunway.target6Months, { symbol: settings.currencySymbol })}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              {emergencyRunway.gapTo6Months > 0
+                ? `You need an additional ${formatCurrency(emergencyRunway.gapTo6Months, { symbol: settings.currencySymbol })} in liquid cash to achieve the recommended 6-month safety buffer.`
+                : 'Congratulations! Your liquid assets fully cover 6 or more months of combined living expenses and debt commitments.'}
+            </p>
           </div>
 
           {/* 5 Pillars Drilldown Cards */}

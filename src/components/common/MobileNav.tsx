@@ -22,6 +22,7 @@ import {
   LogIn,
   LogOut,
   Flame,
+  Coins,
 } from 'lucide-react';
 import { useFinance } from '@/lib/context/FinanceContext';
 
@@ -45,6 +46,7 @@ export const MobileNav: React.FC = () => {
     { label: 'Reports', href: '/reports', icon: FileBarChart2, desc: 'Net worth & financial health' },
     { label: 'Calculators', href: '/calculators', icon: Calculator, desc: '20 Financial calculators' },
     { label: 'FIRE Simulator', href: '/tools/fire-simulator', icon: Flame, desc: 'Retirement milestone modeler' },
+    { label: 'Currency Converter', href: '/tools/currency-converter', icon: Coins, desc: '9 currencies & FX rates' },
     { label: 'Learn', href: '/learn', icon: BookOpen, desc: 'Guides & knowledge base' },
     { label: 'Settings', href: '/settings', icon: Settings, desc: 'Preferences, currency & data' },
     { label: 'Feedback', href: '/feedback', icon: MessageSquare, desc: 'Contact founder & team' },

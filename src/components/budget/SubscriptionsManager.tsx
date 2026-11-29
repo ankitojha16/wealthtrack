@@ -49,7 +49,7 @@ export const SubscriptionsManager: React.FC<SubscriptionsManagerProps> = ({
       .forEach((t) => {
         const descLower = (t.description || t.category).toLowerCase().trim();
         const isExplicit = Boolean(t.isRecurring);
-        const hasKeyword = /netflix|spotify|prime|youtube|hotstar|gym|wifi|broadband|rent|electricity|water|gas|insurance|icloud|google|adobe|patreon|sip|duolingo/i.test(descLower);
+        const hasKeyword = /netflix|spotify|prime|youtube|hotstar|gym|wifi|broadband|rent|electricity|water|gas|insurance|icloud|google|adobe|patreon|sip|duolingo|aws|chatgpt|openai|hulu|disney|apple/i.test(descLower);
 
         if (isExplicit || hasKeyword) {
           const key = descLower;

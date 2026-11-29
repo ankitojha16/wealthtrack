@@ -6,6 +6,7 @@ import { formatCurrency, formatPercent, formatDate, formatMonthYear } from '@/li
 import { GoalModal } from '@/components/goals/GoalModal';
 import { ContributeModal } from '@/components/goals/ContributeModal';
 import { Goal } from '@/types';
+import { calculateGoalsPace } from '@/lib/calculations';
 import {
   Target,
   Plus,
@@ -16,11 +17,14 @@ import {
   DollarSign,
   TrendingUp,
   CheckCircle2,
+  AlertTriangle,
+  ArrowRight,
 } from 'lucide-react';
 
 export default function GoalsPage() {
   const {
     goals,
+    monthlySavings,
     settings,
     addGoal,
     editGoal,
@@ -38,6 +42,11 @@ export default function GoalsPage() {
   const totalRemaining = Math.max(0, totalTarget - totalSaved);
   const overallProgress = totalTarget > 0 ? (totalSaved / totalTarget) * 100 : 0;
   const completedGoalsCount = goals.filter((g) => g.currentAmount >= g.targetAmount).length;
+
+  const paceAnalysis = React.useMemo(
+    () => calculateGoalsPace(goals, monthlySavings),
+    [goals, monthlySavings]
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
@@ -107,6 +116,78 @@ export default function GoalsPage() {
           </span>
         </div>
       </div>
+
+      {/* Goal Pace & Savings Feasibility Banner */}
+      {goals.length > 0 && (
+        <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Target className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    Goal Milestone Feasibility & Savings Pace
+                  </h3>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${paceAnalysis.statusBadgeColor}`}>
+                    {paceAnalysis.statusLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Algorithmic feasibility check: compares your required goal velocity against authentic net monthly savings.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Required Goal Inflow
+              </span>
+              <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                {formatCurrency(paceAnalysis.totalRequiredMonthly, { symbol: settings.currencySymbol })}/mo
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Monthly Savings Available
+              </span>
+              <span className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">
+                {formatCurrency(monthlySavings, { symbol: settings.currencySymbol })}/mo
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Monthly Pace Status
+              </span>
+              <span className={`text-base sm:text-lg font-black ${
+                paceAnalysis.netSurplusOrDeficit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+              }`}>
+                {paceAnalysis.netSurplusOrDeficit >= 0 ? '+' : '-'}
+                {formatCurrency(Math.abs(paceAnalysis.netSurplusOrDeficit), { symbol: settings.currencySymbol })}/mo
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Milestones In Progress
+              </span>
+              <span className="text-base sm:text-lg font-black text-purple-600 dark:text-purple-400">
+                {paceAnalysis.activeGoalsCount} {paceAnalysis.activeGoalsCount === 1 ? 'Goal' : 'Goals'}
+              </span>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 dark:text-slate-400 flex items-start gap-2 pt-1">
+            <Sparkles className="w-3.5 h-3.5 text-sky-500 shrink-0 mt-0.5" />
+            <span>{paceAnalysis.summaryMessage}</span>
+          </p>
+        </div>
+      )}
 
       {/* Goals Grid */}
       {goals.length === 0 ? (

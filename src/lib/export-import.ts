@@ -143,6 +143,7 @@ export {
   parseCSVLine,
   standardizeDate,
   parseTransactionsCSV,
+  autoCategorizeMerchant,
   type CSVParseResult,
 } from './csv-parser';
 

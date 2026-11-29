@@ -1,4 +1,4 @@
-import type { FinancialHealthBreakdown, Transaction } from '../../types/index.ts';
+import type { FinancialHealthBreakdown, Transaction, Goal, Loan } from '../../types/index.ts';
 
 /**
  * 1. EMI Calculator
@@ -1332,5 +1332,246 @@ export function calculateEmergencyRunway(
     tierLabel,
     tierColor,
     recommendation,
+  };
+}
+
+/**
+ * 25. Goal Pace & Monthly Savings Feasibility Engine
+ */
+export type GoalPaceStatus = 'ahead' | 'on_track' | 'deficit' | 'all_achieved';
+
+export interface GoalPaceItem {
+  id: string;
+  name: string;
+  remainingAmount: number;
+  monthsLeft: number;
+  isOverdue: boolean;
+  requiredMonthly: number;
+  progressPercent: number;
+}
+
+export interface GoalsPaceAnalysis {
+  activeGoalsCount: number;
+  completedGoalsCount: number;
+  totalTargetAmount: number;
+  totalSavedAmount: number;
+  totalRemainingAmount: number;
+  totalRequiredMonthly: number;
+  monthlySavings: number;
+  netSurplusOrDeficit: number;
+  status: GoalPaceStatus;
+  statusLabel: string;
+  statusBadgeColor: string;
+  summaryMessage: string;
+  items: GoalPaceItem[];
+}
+
+export function calculateGoalsPace(goals: Goal[], monthlySavings: number = 0): GoalsPaceAnalysis {
+  const safeSavings = Math.max(0, monthlySavings || 0);
+  const now = new Date();
+
+  let completedGoalsCount = 0;
+  let totalTargetAmount = 0;
+  let totalSavedAmount = 0;
+  let totalRemainingAmount = 0;
+  let totalRequiredMonthly = 0;
+
+  const items: GoalPaceItem[] = [];
+
+  for (const g of goals) {
+    const target = Math.max(0, g.targetAmount || 0);
+    const current = Math.max(0, g.currentAmount || 0);
+    const remaining = Math.max(0, target - current);
+    const progressPercent = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
+
+    totalTargetAmount += target;
+    totalSavedAmount += current;
+
+    if (current >= target && target > 0) {
+      completedGoalsCount++;
+      continue;
+    }
+
+    totalRemainingAmount += remaining;
+
+    const tDate = g.targetDate ? new Date(g.targetDate) : new Date(now.getFullYear() + 1, now.getMonth(), 1);
+    const rawMonths = (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth());
+    const isOverdue = rawMonths < 0;
+    const monthsLeft = Math.max(1, rawMonths);
+    const requiredMonthly = remaining > 0 ? Math.ceil(remaining / monthsLeft) : 0;
+
+    totalRequiredMonthly += requiredMonthly;
+
+    items.push({
+      id: g.id,
+      name: g.name,
+      remainingAmount: remaining,
+      monthsLeft,
+      isOverdue,
+      requiredMonthly,
+      progressPercent,
+    });
+  }
+
+  const activeGoalsCount = items.length;
+  const netSurplusOrDeficit = safeSavings - totalRequiredMonthly;
+
+  let status: GoalPaceStatus = 'on_track';
+  let statusLabel = 'On Pace';
+  let statusBadgeColor = 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border-sky-200 dark:border-sky-800';
+  let summaryMessage = '';
+
+  if (activeGoalsCount === 0) {
+    status = 'all_achieved';
+    statusLabel = 'All Goals Achieved';
+    statusBadgeColor = 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+    summaryMessage = 'All created milestones are 100% funded! Create a new financial goal to channel your savings.';
+  } else if (netSurplusOrDeficit >= totalRequiredMonthly * 0.1 || (totalRequiredMonthly === 0 && safeSavings > 0)) {
+    status = 'ahead';
+    statusLabel = 'Ahead of Pace';
+    statusBadgeColor = 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+    summaryMessage = `Your net monthly savings exceeds your required goal contributions by a comfortable surplus of ${Math.round(netSurplusOrDeficit)}/mo.`;
+  } else if (netSurplusOrDeficit >= 0) {
+    status = 'on_track';
+    statusLabel = 'On Pace';
+    statusBadgeColor = 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border-sky-200 dark:border-sky-800';
+    summaryMessage = 'Your monthly savings matches your milestone requirements. Keep up disciplined monthly contributions.';
+  } else {
+    status = 'deficit';
+    statusLabel = 'Pace Deficit';
+    statusBadgeColor = 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+    summaryMessage = `There is a gap of ${Math.round(Math.abs(netSurplusOrDeficit))}/mo between current savings and required goal pace. Consider extending target dates or trimming non-essential expenses.`;
+  }
+
+  return {
+    activeGoalsCount,
+    completedGoalsCount,
+    totalTargetAmount,
+    totalSavedAmount,
+    totalRemainingAmount,
+    totalRequiredMonthly,
+    monthlySavings: safeSavings,
+    netSurplusOrDeficit,
+    status,
+    statusLabel,
+    statusBadgeColor,
+    summaryMessage,
+    items,
+  };
+}
+
+/**
+ * 26. Debt Freedom & Prepayment Forecaster
+ */
+export interface DebtFreedomForecast {
+  activeLoansCount: number;
+  totalOutstanding: number;
+  totalMonthlyEmi: number;
+  weightedInterestRate: number;
+  maxEmisRemaining: number;
+  projectedDebtFreeDate: string;
+  projectedDebtFreeYear: number;
+  monthsToFreedom: number;
+  withPrepayment?: {
+    extraMonthly: number;
+    acceleratedMonths: number;
+    monthsSaved: number;
+    acceleratedDebtFreeDate: string;
+    estimatedInterestSaved: number;
+  };
+}
+
+export function calculateDebtFreedomForecast(
+  loans: Loan[],
+  extraMonthlyPrepayment: number = 0
+): DebtFreedomForecast {
+  const activeLoans = loans.filter((l) => (l.outstandingAmount || 0) > 0 && (l.emisRemaining || 0) > 0);
+
+  if (activeLoans.length === 0) {
+    const currentYear = new Date().getFullYear();
+    return {
+      activeLoansCount: 0,
+      totalOutstanding: 0,
+      totalMonthlyEmi: 0,
+      weightedInterestRate: 0,
+      maxEmisRemaining: 0,
+      projectedDebtFreeDate: 'Debt Free Today',
+      projectedDebtFreeYear: currentYear,
+      monthsToFreedom: 0,
+    };
+  }
+
+  const totalOutstanding = activeLoans.reduce((sum, l) => sum + (l.outstandingAmount || 0), 0);
+  const totalMonthlyEmi = activeLoans.reduce((sum, l) => sum + (l.monthlyEmi || 0), 0);
+  const maxEmisRemaining = Math.max(...activeLoans.map((l) => l.emisRemaining || 0));
+
+  // Weighted average annual interest rate
+  let weightedInterestRate = 0;
+  if (totalOutstanding > 0) {
+    const weightedSum = activeLoans.reduce(
+      (sum, l) => sum + (l.outstandingAmount || 0) * (l.interestRate ?? 10.5),
+      0
+    );
+    weightedInterestRate = Math.round((weightedSum / totalOutstanding) * 10) / 10;
+  }
+
+  const now = new Date();
+  const targetDate = new Date(now.getFullYear(), now.getMonth() + maxEmisRemaining, 1);
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  const projectedDebtFreeDate = `${monthNames[targetDate.getMonth()]} ${targetDate.getFullYear()}`;
+  const projectedDebtFreeYear = targetDate.getFullYear();
+
+  let withPrepayment: DebtFreedomForecast['withPrepayment'] = undefined;
+
+  const extra = Math.max(0, extraMonthlyPrepayment || 0);
+  if (extra > 0 && totalMonthlyEmi > 0 && totalOutstanding > 0) {
+    const monthlyRate = weightedInterestRate / (12 * 100);
+    const newMonthlyPayment = totalMonthlyEmi + extra;
+
+    let acceleratedMonths = maxEmisRemaining;
+    if (monthlyRate > 0 && newMonthlyPayment > totalOutstanding * monthlyRate) {
+      // Amortization duration: n = -ln(1 - (P*r / M)) / ln(1+r)
+      const numerator = -Math.log(1 - (totalOutstanding * monthlyRate) / newMonthlyPayment);
+      const denominator = Math.log(1 + monthlyRate);
+      acceleratedMonths = Math.min(maxEmisRemaining, Math.max(1, Math.ceil(numerator / denominator)));
+    } else {
+      // Flat approximation
+      acceleratedMonths = Math.min(
+        maxEmisRemaining,
+        Math.max(1, Math.round((totalMonthlyEmi / newMonthlyPayment) * maxEmisRemaining))
+      );
+    }
+
+    const monthsSaved = Math.max(0, maxEmisRemaining - acceleratedMonths);
+    const acceleratedDate = new Date(now.getFullYear(), now.getMonth() + acceleratedMonths, 1);
+    const acceleratedDebtFreeDate = `${monthNames[acceleratedDate.getMonth()]} ${acceleratedDate.getFullYear()}`;
+
+    // Estimated interest saved: (regular total payment) - (accelerated total payment)
+    const originalTotalPayment = totalMonthlyEmi * maxEmisRemaining;
+    const acceleratedTotalPayment = newMonthlyPayment * acceleratedMonths;
+    const estimatedInterestSaved = Math.max(0, Math.round(originalTotalPayment - acceleratedTotalPayment));
+
+    withPrepayment = {
+      extraMonthly: extra,
+      acceleratedMonths,
+      monthsSaved,
+      acceleratedDebtFreeDate,
+      estimatedInterestSaved,
+    };
+  }
+
+  return {
+    activeLoansCount: activeLoans.length,
+    totalOutstanding: Math.round(totalOutstanding),
+    totalMonthlyEmi: Math.round(totalMonthlyEmi),
+    weightedInterestRate,
+    maxEmisRemaining,
+    projectedDebtFreeDate,
+    projectedDebtFreeYear,
+    monthsToFreedom: maxEmisRemaining,
+    withPrepayment,
   };
 }

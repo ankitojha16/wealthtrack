@@ -6,6 +6,7 @@ import { formatCurrency, formatPercent, formatDate } from '@/lib/formatters';
 import { LoanModal } from '@/components/loans/LoanModal';
 import { LoanAmortizationModal } from '@/components/loans/LoanAmortizationModal';
 import { Loan } from '@/types';
+import { calculateDebtFreedomForecast } from '@/lib/calculations';
 import {
   CreditCard,
   Plus,
@@ -18,6 +19,9 @@ import {
   TrendingDown,
   ShieldAlert,
   Calculator,
+  Sparkles,
+  Zap,
+  ArrowRight,
 } from 'lucide-react';
 
 export default function LoansPage() {
@@ -35,6 +39,12 @@ export default function LoansPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [amortizationLoan, setAmortizationLoan] = useState<Loan | null>(null);
+  const [extraMonthlyPrepayment, setExtraMonthlyPrepayment] = useState<number>(0);
+
+  const forecast = React.useMemo(
+    () => calculateDebtFreedomForecast(loans, extraMonthlyPrepayment),
+    [loans, extraMonthlyPrepayment]
+  );
 
   // Aggregate metrics
   const totalEmisRemainingCount = loans.reduce((sum, l) => sum + l.emisRemaining, 0);
@@ -111,6 +121,138 @@ export default function LoansPage() {
           </span>
         </div>
       </div>
+
+      {/* Debt Freedom & Prepayment Acceleration Forecaster Card */}
+      {loans.length > 0 && (
+        <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    Debt Freedom Milestone & Prepayment Forecaster
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    Target: {forecast.projectedDebtFreeDate}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Portfolio-level debt payoff trajectory: shows when your final loan installment ends and how extra prepayments accelerate freedom.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500">Accelerate payoff:</span>
+              {[
+                { label: 'Baseline', val: 0 },
+                { label: '+10% EMI', val: Math.round(totalMonthlyEmi * 0.1) },
+                { label: '+₹5k', val: 5000 },
+                { label: '+₹10k', val: 10000 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setExtraMonthlyPrepayment(opt.val)}
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all ${
+                    extraMonthlyPrepayment === opt.val
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Debt Free Date
+              </span>
+              <span className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">
+                {forecast.withPrepayment?.acceleratedDebtFreeDate || forecast.projectedDebtFreeDate}
+              </span>
+              <span className="text-[10px] text-slate-400 block mt-0.5">
+                {forecast.withPrepayment ? `${forecast.withPrepayment.acceleratedMonths} mos remaining` : `${forecast.monthsToFreedom} mos remaining`}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Portfolio Interest Rate
+              </span>
+              <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                {forecast.weightedInterestRate.toFixed(1)}% p.a.
+              </span>
+              <span className="text-[10px] text-slate-400 block mt-0.5">
+                Weighted average rate
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Monthly Debt Outflow
+              </span>
+              <span className="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400">
+                {formatCurrency(totalMonthlyEmi + extraMonthlyPrepayment, { symbol: settings.currencySymbol })}
+              </span>
+              <span className="text-[10px] text-slate-400 block mt-0.5">
+                {extraMonthlyPrepayment > 0 ? `Includes +${formatCurrency(extraMonthlyPrepayment, { symbol: settings.currencySymbol })} extra` : 'Mandatory monthly EMI'}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Active Obligations
+              </span>
+              <span className="text-base sm:text-lg font-black text-amber-600 dark:text-amber-400">
+                {forecast.activeLoansCount} {forecast.activeLoansCount === 1 ? 'Loan' : 'Loans'}
+              </span>
+              <span className="text-[10px] text-slate-400 block mt-0.5">
+                {formatCurrency(totalLoansOutstanding, { symbol: settings.currencySymbol, compact: true })} outstanding
+              </span>
+            </div>
+          </div>
+
+          {forecast.withPrepayment && forecast.withPrepayment.monthsSaved > 0 ? (
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-sky-500/5 to-transparent border border-emerald-200 dark:border-emerald-900/60 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Zap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                    Prepayment Acceleration Active (+{formatCurrency(forecast.withPrepayment.extraMonthly, { symbol: settings.currencySymbol })}/mo)
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    Shaves off <strong>{forecast.withPrepayment.monthsSaved} months</strong> of debt and saves approximately <strong>{formatCurrency(forecast.withPrepayment.estimatedInterestSaved, { symbol: settings.currencySymbol })}</strong> in future interest charges!
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setExtraMonthlyPrepayment(0)}
+                className="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white underline shrink-0"
+              >
+                Reset
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-start gap-1.5 pt-1">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+              <span>
+                Tip: Contributing just 1 extra EMI each year or prepaying high-interest personal loans first (Debt Avalanche) can significantly pull forward your debt-free milestone.
+              </span>
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Loans List / Empty State */}
       {loans.length === 0 ? (

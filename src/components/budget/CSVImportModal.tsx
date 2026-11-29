@@ -6,6 +6,7 @@ import { Transaction } from '@/types';
 import { parseTransactionsCSV, CSVParseResult, downloadFile } from '@/lib/export-import';
 import { formatCurrency } from '@/lib/formatters';
 import { useFinance } from '@/lib/context/FinanceContext';
+import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from '@/lib/data/categories';
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -15,6 +16,7 @@ import {
   ArrowDownRight,
   Download,
   Loader2,
+  Sparkles,
 } from 'lucide-react';
 
 interface CSVImportModalProps {
@@ -33,6 +35,8 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
 
   const [fileName, setFileName] = useState<string>('');
   const [parseResult, setParseResult] = useState<CSVParseResult | null>(null);
+  const [parsedTransactions, setParsedTransactions] = useState<Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>[]>([]);
+  const [showAllRows, setShowAllRows] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [importStatus, setImportStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [importedCount, setImportedCount] = useState<number>(0);
@@ -42,6 +46,8 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   const resetState = () => {
     setFileName('');
     setParseResult(null);
+    setParsedTransactions([]);
+    setShowAllRows(false);
     setIsProcessing(false);
     setImportStatus('idle');
     setImportedCount(0);
@@ -75,18 +81,31 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
         if (result.transactions.length === 0 && result.errors.length > 0) {
           setErrorMessage(result.errors[0] || 'Unable to parse valid transactions from this file.');
           setParseResult(null);
+          setParsedTransactions([]);
         } else {
           setParseResult(result);
+          setParsedTransactions(result.transactions);
         }
       } catch (err: any) {
         setErrorMessage(err.message || 'Failed to parse CSV file.');
         setParseResult(null);
+        setParsedTransactions([]);
       }
     };
     reader.onerror = () => {
       setErrorMessage('Error reading uploaded file.');
     };
     reader.readAsText(file);
+  };
+
+  const handleUpdateRowCategory = (index: number, newCategory: string) => {
+    setParsedTransactions((prev) => {
+      const next = [...prev];
+      if (next[index]) {
+        next[index] = { ...next[index], category: newCategory };
+      }
+      return next;
+    });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -115,12 +134,12 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   };
 
   const handleImport = async () => {
-    if (!parseResult || parseResult.transactions.length === 0) return;
+    if (parsedTransactions.length === 0) return;
 
     try {
       setIsProcessing(true);
       setErrorMessage('');
-      const imported = await addTransactionsBulk(parseResult.transactions);
+      const imported = await addTransactionsBulk(parsedTransactions);
       setImportedCount(imported.length);
       setImportStatus('success');
       if (onImportComplete) {
@@ -146,9 +165,9 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     downloadFile(sample, 'wealthtrack_sample_transactions.csv', 'text/csv');
   };
 
-  const totalIncomeCount = parseResult?.transactions.filter((t) => t.type === 'income').length || 0;
-  const totalExpenseCount = parseResult?.transactions.filter((t) => t.type === 'expense').length || 0;
-  const totalAmount = parseResult?.transactions.reduce((acc, t) => acc + (t.type === 'income' ? t.amount : -t.amount), 0) || 0;
+  const totalIncomeCount = parsedTransactions.filter((t) => t.type === 'income').length;
+  const totalExpenseCount = parsedTransactions.filter((t) => t.type === 'expense').length;
+  const totalAmount = parsedTransactions.reduce((acc, t) => acc + (t.type === 'income' ? t.amount : -t.amount), 0);
 
   return (
     <Modal
@@ -264,13 +283,13 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
             )}
 
             {/* Parse Summary */}
-            {parseResult && parseResult.transactions.length > 0 && (
+            {parseResult && parsedTransactions.length > 0 && (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2">
                   <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-center">
                     <span className="block text-[10px] uppercase font-bold text-slate-500">Total Rows</span>
                     <span className="text-sm font-black text-slate-900 dark:text-white">
-                      {parseResult.transactions.length}
+                      {parsedTransactions.length}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-center border border-emerald-200/50 dark:border-emerald-800/50">
@@ -287,6 +306,18 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                   </div>
                 </div>
 
+                {parseResult.autoCategorizedCount > 0 && (
+                  <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-[11px] text-purple-700 dark:text-purple-300 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                      <span>
+                        Smart Auto-categorized <strong>{parseResult.autoCategorizedCount}</strong> transaction{parseResult.autoCategorizedCount > 1 ? 's' : ''} from merchant names.
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-purple-500 font-semibold hidden sm:inline">Review categories below</span>
+                  </div>
+                )}
+
                 {parseResult.errors.length > 0 && (
                   <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-2">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -299,14 +330,25 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                 {/* Preview Table */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Preview (First {Math.min(parseResult.transactions.length, 5)} transactions)
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Preview ({showAllRows ? parsedTransactions.length : Math.min(parsedTransactions.length, 10)} of {parsedTransactions.length})
+                      </span>
+                      {parsedTransactions.length > 10 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllRows(!showAllRows)}
+                          className="text-[10px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                        >
+                          {showAllRows ? 'Show first 10' : `Show all (${parsedTransactions.length})`}
+                        </button>
+                      )}
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       Net Flow: {formatCurrency(totalAmount, { symbol: settings.currencySymbol })}
                     </span>
                   </div>
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
                     <table className="w-full text-[11px] text-left">
                       <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 font-bold sticky top-0">
                         <tr>
@@ -318,31 +360,51 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                        {parseResult.transactions.slice(0, 5).map((tx, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                            <td className="p-2 text-slate-500 whitespace-nowrap">{tx.date}</td>
-                            <td className="p-2 whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-bold text-[10px] ${
-                                  tx.type === 'income'
-                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                    : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                }`}
-                              >
-                                {tx.type === 'income' ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
-                                {tx.type}
-                              </span>
-                            </td>
-                            <td className="p-2 font-semibold text-slate-800 dark:text-slate-200">{tx.category}</td>
-                            <td className="p-2 text-slate-600 dark:text-slate-400 truncate max-w-[140px]">{tx.description}</td>
-                            <td className={`p-2 text-right font-bold whitespace-nowrap ${
-                              tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
-                            }`}>
-                              {tx.type === 'income' ? '+' : '-'}
-                              {formatCurrency(tx.amount, { symbol: settings.currencySymbol })}
-                            </td>
-                          </tr>
-                        ))}
+                        {(showAllRows ? parsedTransactions : parsedTransactions.slice(0, 10)).map((tx, idx) => {
+                          const categoryOptions = tx.type === 'income' ? DEFAULT_INCOME_CATEGORIES : DEFAULT_EXPENSE_CATEGORIES;
+                          return (
+                            <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                              <td className="p-2 text-slate-500 whitespace-nowrap">{tx.date}</td>
+                              <td className="p-2 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-bold text-[10px] ${
+                                    tx.type === 'income'
+                                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {tx.type === 'income' ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                                  {tx.type}
+                                </span>
+                              </td>
+                              <td className="p-1.5">
+                                <select
+                                  value={tx.category}
+                                  onChange={(e) => handleUpdateRowCategory(idx, e.target.value)}
+                                  className="text-[10px] font-semibold py-1 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white cursor-pointer focus:outline-none"
+                                >
+                                  {categoryOptions.map((c) => (
+                                    <option key={c.name} value={c.name} className="dark:bg-slate-900">
+                                      {c.name}
+                                    </option>
+                                  ))}
+                                  {!categoryOptions.some((c) => c.name === tx.category) && (
+                                    <option value={tx.category} className="dark:bg-slate-900">
+                                      {tx.category}
+                                    </option>
+                                  )}
+                                </select>
+                              </td>
+                              <td className="p-2 text-slate-600 dark:text-slate-400 truncate max-w-[140px]">{tx.description}</td>
+                              <td className={`p-2 text-right font-bold whitespace-nowrap ${
+                                tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+                              }`}>
+                                {tx.type === 'income' ? '+' : '-'}
+                                {formatCurrency(tx.amount, { symbol: settings.currencySymbol })}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

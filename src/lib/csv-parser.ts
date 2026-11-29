@@ -82,10 +82,66 @@ export function standardizeDate(raw: string): string {
   return getTodayStr();
 }
 
+/**
+ * Smart Merchant Keyword Auto-Categorizer
+ */
+export function autoCategorizeMerchant(description: string, type: 'income' | 'expense'): string {
+  const d = (description || '').toLowerCase();
+
+  if (type === 'income') {
+    if (/dividend|interest|stock|share|zerodha|groww|mf|mutual fund|upstox/i.test(d)) return 'Investments';
+    if (/freelance|contract|consult|client|upwork|fiverr/i.test(d)) return 'Freelance';
+    if (/rent|tenant|lease/i.test(d)) return 'Rental';
+    if (/gift|reward|cashback/i.test(d)) return 'Gifts';
+    if (/salary|payroll|wages|bonus|stipend|employer/i.test(d)) return 'Salary';
+    return 'Salary';
+  }
+
+  // Food & Dining
+  if (/swiggy|zomato|starbucks|mcdonald|burger|kfc|domino|pizza|subway|cafe|coffee|restaurant|bistro|diner|eats|food|grocery|groceries|supermarket|blinkit|instamart|zepto|dmart|bigbasket|nature basket/i.test(d)) {
+    return 'Food';
+  }
+  // Transport & Commute
+  if (/uber|ola|rapido|metro|petrol|diesel|fuel|cng|shell|bpcl|ioc|hpcl|flight|indigo|air india|vistara|spicejet|railway|irctc|train|bus|parking|toll|fastag|cab|auto|taxi/i.test(d)) {
+    return 'Transport';
+  }
+  // Housing & Rent
+  if (/rent|maintenance|society|landlord|apartment|brokerage|housing|flat/i.test(d)) {
+    return 'Housing';
+  }
+  // Entertainment & Streaming
+  if (/netflix|spotify|prime video|amazon prime|hotstar|disney|youtube|cinema|pvr|inox|bookmyshow|movie|theatre|steam|playstation|xbox|nintendo|game|patreon/i.test(d)) {
+    return 'Entertainment';
+  }
+  // Shopping & E-Commerce
+  if (/amazon|flipkart|myntra|ajio|zara|h&m|uniqlo|apple store|croma|reliance digital|ikea|mall|clothing|fashion|apparel|electronics/i.test(d)) {
+    return 'Shopping';
+  }
+  // Bills & Utilities
+  if (/wifi|broadband|airtel|jio|vi |vodafone|electricity|bescom|tneb|water|gas|indane|hp gas|utility|recharge|bill|dth|tata sky|tataplay/i.test(d)) {
+    return 'Bills';
+  }
+  // Healthcare & Wellness
+  if (/apollo|pharmacy|chemist|hospital|clinic|doctor|medplus|pharmeasy|1mg|practo|lab|dental|diagnostic|medicine|wellness|gym|cult/i.test(d)) {
+    return 'Healthcare';
+  }
+  // Education & Learning
+  if (/udemy|coursera|school|college|university|tuition|books|course|class|academy|skillshare/i.test(d)) {
+    return 'Education';
+  }
+  // Travel & Vacation
+  if (/makemytrip|booking\.com|airbnb|hotel|resort|trip|agoda|goibibo|cleartrip|expedia|hostel/i.test(d)) {
+    return 'Travel';
+  }
+
+  return 'Other';
+}
+
 export interface CSVParseResult {
   transactions: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>[];
   errors: string[];
   totalRows: number;
+  autoCategorizedCount: number;
 }
 
 /**
@@ -98,6 +154,7 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
       transactions: [],
       errors: ['The CSV file is empty or does not contain data rows.'],
       totalRows: 0,
+      autoCategorizedCount: 0,
     };
   }
 
@@ -129,11 +186,13 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
       transactions: [],
       errors: ['Could not find an "Amount" column in the CSV.'],
       totalRows: lines.length - 1,
+      autoCategorizedCount: 0,
     };
   }
 
   const transactions: Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>[] = [];
   const errors: string[] = [];
+  let autoCategorizedCount = 0;
 
   for (let i = 1; i < lines.length; i++) {
     const rawCols = parseCSVLine(lines[i]);
@@ -167,9 +226,20 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
     amount = Math.abs(amount);
 
     const date = dateIdx !== -1 && rawCols[dateIdx] ? standardizeDate(rawCols[dateIdx]) : new Date().toISOString().split('T')[0];
-    const category = categoryIdx !== -1 && rawCols[categoryIdx] ? rawCols[categoryIdx].replace(/^"|"$/g, '').trim() : (type === 'income' ? 'Salary' : 'Other');
-    const description = descIdx !== -1 && rawCols[descIdx] ? rawCols[descIdx].replace(/^"|"$/g, '').trim() : `${type === 'income' ? 'Income' : 'Expense'} - ${category}`;
+    let category = categoryIdx !== -1 && rawCols[categoryIdx] ? rawCols[categoryIdx].replace(/^"|"$/g, '').trim() : '';
+    const description = descIdx !== -1 && rawCols[descIdx] ? rawCols[descIdx].replace(/^"|"$/g, '').trim() : `${type === 'income' ? 'Income' : 'Expense'}`;
     const paymentMethod = paymentIdx !== -1 && rawCols[paymentIdx] ? rawCols[paymentIdx].replace(/^"|"$/g, '').trim() : 'Bank Transfer';
+
+    // Auto-categorize if empty or default "Other"
+    if (!category || category.toLowerCase() === 'other' || category.toLowerCase() === 'uncategorized') {
+      const autoGuessed = autoCategorizeMerchant(description, type);
+      if (autoGuessed && autoGuessed !== 'Other') {
+        category = autoGuessed;
+        autoCategorizedCount++;
+      } else {
+        category = category || (type === 'income' ? 'Salary' : 'Other');
+      }
+    }
 
     transactions.push({
       type,
@@ -186,5 +256,6 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
     transactions,
     errors,
     totalRows: lines.length - 1,
+    autoCategorizedCount,
   };
 }

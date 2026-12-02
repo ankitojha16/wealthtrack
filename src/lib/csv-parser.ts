@@ -29,19 +29,41 @@ export function parseCSVLine(line: string): string[] {
 }
 
 /**
+ * Escape quotes and neutralize spreadsheet formula injection (CWE-1236)
+ */
+export function sanitizeCSVCell(value: unknown): string {
+  const str = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function getLocalTodayString(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const candidate = new Date(year, month - 1, day);
+  return candidate.getFullYear() === year && candidate.getMonth() === month - 1 && candidate.getDate() === day;
+}
+
+/**
  * Standardize date strings to YYYY-MM-DD
  */
 export function standardizeDate(raw: string): string {
-  const getTodayStr = () => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  };
-
-  if (!raw) return getTodayStr();
+  if (!raw) return getLocalTodayString();
   const cleaned = raw.trim().replace(/^"|"$/g, '');
 
   // If already YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
+  const isoMatch = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    if (isValidCalendarDate(Number(y), Number(m), Number(d))) {
+      return cleaned;
+    }
+    return getLocalTodayString();
+  }
 
   // DD/MM/YYYY or MM/DD/YYYY with 2 or 4 digit years
   const partsMatch = cleaned.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
@@ -68,7 +90,9 @@ export function standardizeDate(raw: string): string {
       month = second;
     }
 
-    return `${fullYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (isValidCalendarDate(Number(fullYear), month, day)) {
+      return `${fullYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
   }
 
   const parsed = new Date(cleaned);
@@ -79,7 +103,48 @@ export function standardizeDate(raw: string): string {
     return `${y}-${m}-${d}`;
   }
 
-  return getTodayStr();
+  return getLocalTodayString();
+}
+
+/**
+ * Split CSV text into logical lines while respecting quoted multi-line fields
+ */
+function splitCSVRows(csvText: string): string[] {
+  const rows: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    if (ch === '"') {
+      if (inQuotes && csvText[i + 1] === '"') {
+        current += '""';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+        current += ch;
+      }
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && csvText[i + 1] === '\n') i++;
+      if (current.trim().length > 0) rows.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim().length > 0) rows.push(current.trim());
+  return rows;
+}
+
+/**
+ * Extract numeric amount from strings like "Rs. 1,250.50", "₹450", "-$99.00"
+ */
+function parseAmountToken(raw: string): number {
+  if (!raw) return NaN;
+  const cleaned = raw.replace(/,/g, '').trim();
+  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return NaN;
+  return parseFloat(match[0]);
 }
 
 /**
@@ -148,7 +213,7 @@ export interface CSVParseResult {
  * Robust CSV Transaction Parser
  */
 export function parseTransactionsCSV(csvText: string): CSVParseResult {
-  const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  const lines = splitCSVRows(csvText);
   if (lines.length < 2) {
     return {
       transactions: [],
@@ -169,12 +234,15 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
   const descIdx = headers.findIndex((h) => h.includes('desc') || h.includes('narration') || h.includes('note') || h.includes('remark') || h.includes('title') || h.includes('detail'));
   const paymentIdx = headers.findIndex((h) => h.includes('payment') || h.includes('mode') || h.includes('account') || h.includes('method'));
 
-  // Smart defaults if headers couldn't be matched exactly
+  // Smart defaults if headers couldn't be matched exactly (skip date-like columns)
   if (amountIdx === -1 && rawHeaders.length >= 2) {
-    // Look for first column that has numeric values in data rows
+    const firstDataRow = parseCSVLine(lines[1]);
     for (let col = 0; col < rawHeaders.length; col++) {
-      const sample = parseCSVLine(lines[1])[col]?.replace(/[^0-9.]/g, '');
-      if (sample && !isNaN(Number(sample))) {
+      if (col === dateIdx || col === typeIdx || col === categoryIdx) continue;
+      const cell = (firstDataRow[col] || '').trim();
+      if (/^\d{1,4}[/\-.]\d{1,2}[/\-.]\d{1,4}$/.test(cell)) continue;
+      const numeric = parseAmountToken(cell);
+      if (Number.isFinite(numeric) && numeric !== 0) {
         amountIdx = col;
         break;
       }
@@ -198,13 +266,11 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
     const rawCols = parseCSVLine(lines[i]);
     if (rawCols.length === 0 || rawCols.every((c) => !c)) continue;
 
-    const rawAmountStr = rawCols[amountIdx] || '0';
-    // Remove currency symbols, commas, quotes
-    const cleanedAmount = rawAmountStr.replace(/[^0-9.-]/g, '');
-    let amount = parseFloat(cleanedAmount);
+    const rawAmountStr = rawCols[amountIdx] || '';
+    let amount = parseAmountToken(rawAmountStr);
 
-    if (isNaN(amount) || amount === 0) {
-      errors.push(`Row ${i + 1}: Invalid or zero amount "${rawCols[amountIdx]}".`);
+    if (!Number.isFinite(amount) || amount === 0) {
+      errors.push(`Row ${i + 1}: Invalid or zero amount "${rawCols[amountIdx] ?? ''}".`);
       continue;
     }
 
@@ -225,7 +291,7 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
     // If amount was parsed as negative, make positive
     amount = Math.abs(amount);
 
-    const date = dateIdx !== -1 && rawCols[dateIdx] ? standardizeDate(rawCols[dateIdx]) : new Date().toISOString().split('T')[0];
+    const date = dateIdx !== -1 && rawCols[dateIdx] ? standardizeDate(rawCols[dateIdx]) : getLocalTodayString();
     let category = categoryIdx !== -1 && rawCols[categoryIdx] ? rawCols[categoryIdx].replace(/^"|"$/g, '').trim() : '';
     const description = descIdx !== -1 && rawCols[descIdx] ? rawCols[descIdx].replace(/^"|"$/g, '').trim() : `${type === 'income' ? 'Income' : 'Expense'}`;
     const paymentMethod = paymentIdx !== -1 && rawCols[paymentIdx] ? rawCols[paymentIdx].replace(/^"|"$/g, '').trim() : 'Bank Transfer';

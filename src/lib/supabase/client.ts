@@ -10,10 +10,11 @@ function resolveSupabaseAnonKey(): string {
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
 const supabaseAnonKey = resolveSupabaseAnonKey();
+const explicitFlag = process.env.NEXT_PUBLIC_ENABLE_SUPABASE_AUTH ?? process.env.ENABLE_SUPABASE_AUTH;
 const isSupabaseAuthEnabled =
-  process.env.NEXT_PUBLIC_ENABLE_SUPABASE_AUTH === 'true' ||
-  process.env.ENABLE_SUPABASE_AUTH === 'true' ||
-  Boolean(supabaseUrl && supabaseAnonKey);
+  explicitFlag === 'false'
+    ? false
+    : explicitFlag === 'true' || Boolean(supabaseUrl && supabaseAnonKey);
 
 export const supabase =
   isSupabaseAuthEnabled && supabaseUrl && supabaseAnonKey

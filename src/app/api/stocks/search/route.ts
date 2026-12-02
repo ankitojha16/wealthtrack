@@ -43,13 +43,30 @@ interface CachedSearch {
 
 const searchCache = new Map<string, CachedSearch>();
 const SEARCH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_SEARCH_CACHE_SIZE = 300;
 
-function jsonSearchResponse(results: unknown[], isHit = false) {
+function setSearchCache(key: string, results: unknown[]) {
+  const now = Date.now();
+  if (searchCache.size >= MAX_SEARCH_CACHE_SIZE) {
+    searchCache.forEach((v, k) => {
+      if (v.expiresAt <= now) searchCache.delete(k);
+    });
+    if (searchCache.size >= MAX_SEARCH_CACHE_SIZE) {
+      const oldest = searchCache.keys().next();
+      if (!oldest.done && oldest.value) searchCache.delete(oldest.value);
+    }
+  }
+  searchCache.set(key, { results, expiresAt: now + SEARCH_CACHE_TTL_MS });
+}
+
+function jsonSearchResponse(results: unknown[], isHit = false, noStore = false) {
   return NextResponse.json(
     { results },
     {
       headers: {
-        'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=1800',
+        'Cache-Control': noStore
+          ? 'no-store'
+          : 'public, s-maxage=900, stale-while-revalidate=1800',
         'X-Cache': isHit ? 'HIT' : 'MISS',
       },
     }
@@ -58,7 +75,7 @@ function jsonSearchResponse(results: unknown[], isHit = false) {
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const q = (searchParams.get('q') || '').trim().toLowerCase();
+  const q = (searchParams.get('q') || '').trim().toLowerCase().slice(0, 64);
 
   if (!q) {
     return jsonSearchResponse([], false);
@@ -71,8 +88,9 @@ export async function GET(request: NextRequest) {
   }
 
   // If TejHQ configured, proxy to their search endpoint
-  const apiKey = process.env.TEJHQ_API_KEY;
-  const apiBaseUrl = process.env.TEJHQ_BASE_URL;
+  const apiKey = process.env.TEJHQ_API_KEY?.trim();
+  const apiBaseUrl = process.env.TEJHQ_BASE_URL?.trim().replace(/\/+$/, '');
+  let upstreamFailed = false;
 
   if (apiKey && apiBaseUrl) {
     try {
@@ -83,16 +101,19 @@ export async function GET(request: NextRequest) {
             Authorization: `Bearer ${apiKey}`,
             Accept: 'application/json',
           },
+          signal: AbortSignal.timeout(5000),
         }
       );
       if (response.ok) {
         const externalData = await response.json();
         // Support both { results: [] } and flat array responses
         const results = Array.isArray(externalData) ? externalData : externalData.results ?? [];
-        searchCache.set(q, { results, expiresAt: now + SEARCH_CACHE_TTL_MS });
+        setSearchCache(q, results);
         return jsonSearchResponse(results, false);
       }
+      upstreamFailed = true;
     } catch (err) {
+      upstreamFailed = true;
       console.warn('[TejHQ] Stock search proxy error:', err);
     }
   }
@@ -102,6 +123,8 @@ export async function GET(request: NextRequest) {
     (s) => s.symbol.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
   ).slice(0, 10);
 
-  searchCache.set(q, { results: matched, expiresAt: now + SEARCH_CACHE_TTL_MS });
-  return jsonSearchResponse(matched, false);
+  if (!upstreamFailed) {
+    setSearchCache(q, matched);
+  }
+  return jsonSearchResponse(matched, false, upstreamFailed);
 }

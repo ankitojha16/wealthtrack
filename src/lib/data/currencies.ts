@@ -114,11 +114,12 @@ export function getExchangeRate(fromCode: string, toCode: string): number {
  * Converts an amount from one currency to another
  */
 export function convertCurrency(amount: number, fromCode: string, toCode: string): number {
-  if (isNaN(amount) || amount === 0) return 0;
-  const rate = getExchangeRate(fromCode, toCode);
+  if (!Number.isFinite(amount) || amount === 0) return 0;
+  const safeTo = (toCode || '').toUpperCase().trim();
+  const rate = getExchangeRate(fromCode, safeTo);
   const converted = amount * rate;
   // If target currency is JPY, round to nearest integer, otherwise 2 decimal places
-  if (toCode.toUpperCase() === 'JPY') {
+  if (safeTo === 'JPY') {
     return Math.round(converted);
   }
   return Math.round(converted * 100) / 100;

@@ -45,15 +45,38 @@ interface CachedQuote {
 const quoteCache = new Map<string, CachedQuote>();
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-function jsonResponse(body: Record<string, unknown>, init?: { status?: number; cacheHit?: boolean }) {
+const VALID_SYMBOL_RE = /^[A-Z0-9._-]{1,20}$/;
+const VALID_EXCHANGE_RE = /^[A-Z]{2,12}$/;
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  init?: { status?: number; cacheHit?: boolean; noStore?: boolean }
+) {
   const status = init?.status || 200;
   return NextResponse.json(body, {
     status,
     headers: {
-      'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+      'Cache-Control': init?.noStore
+        ? 'no-store'
+        : 'public, s-maxage=300, stale-while-revalidate=600',
       'X-Cache': init?.cacheHit ? 'HIT' : 'MISS',
     },
   });
+}
+
+function getMatchingBenchmark(symbol: string, exchange: string) {
+  const bench = REFERENCE_BENCHMARKS[symbol];
+  if (!bench) return null;
+  if (exchange && bench.exchange !== exchange) return null;
+  return bench;
+}
+
+function parseQuoteTimestamp(rawDate: unknown): string {
+  if (!rawDate) return new Date().toISOString();
+  const str = String(rawDate).trim();
+  const isoCandidate = /^\d{4}-\d{2}-\d{2}$/.test(str) ? `${str}T00:00:00.000Z` : str;
+  const parsed = new Date(isoCandidate);
+  return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
 }
 
 function setQuoteCache(key: string, body: Record<string, unknown>, status = 200) {
@@ -78,8 +101,11 @@ export async function GET(request: NextRequest) {
   const symbol = (searchParams.get('symbol') || '').trim().toUpperCase();
   const exchange = (searchParams.get('exchange') || 'NSE').trim().toUpperCase();
 
-  if (!symbol) {
-    return NextResponse.json({ error: 'Missing symbol parameter' }, { status: 400 });
+  if (!symbol || !VALID_SYMBOL_RE.test(symbol) || symbol.includes('..')) {
+    return NextResponse.json({ error: 'Invalid or missing symbol parameter' }, { status: 400 });
+  }
+  if (!VALID_EXCHANGE_RE.test(exchange)) {
+    return NextResponse.json({ error: 'Invalid exchange parameter' }, { status: 400 });
   }
 
   const cacheKey = `${exchange}:${symbol}`;
@@ -93,11 +119,11 @@ export async function GET(request: NextRequest) {
   const apiBaseUrl = process.env.TEJHQ_BASE_URL?.trim().replace(/\/+$/, '');
 
   if (!apiBaseUrl) {
-    const benchmark = REFERENCE_BENCHMARKS[symbol];
+    const benchmark = getMatchingBenchmark(symbol, exchange);
     if (benchmark) {
       const data = {
         symbol,
-        exchange: benchmark.exchange || exchange,
+        exchange: benchmark.exchange,
         price: benchmark.price,
         change: benchmark.change,
         changePercent: benchmark.changePercent,
@@ -109,13 +135,16 @@ export async function GET(request: NextRequest) {
       return jsonResponse(data, { cacheHit: false });
     }
 
-    return jsonResponse({
-      symbol,
-      exchange,
-      status: 'unconfigured',
-      provider: 'TejHQ',
-      message: 'TejHQ base URL is not configured. Set TEJHQ_BASE_URL in the environment.',
-    });
+    return jsonResponse(
+      {
+        symbol,
+        exchange,
+        status: 'unconfigured',
+        provider: 'TejHQ',
+        message: 'TejHQ base URL is not configured. Set TEJHQ_BASE_URL in the environment.',
+      },
+      { status: 503, noStore: true }
+    );
   }
 
   try {
@@ -125,17 +154,18 @@ export async function GET(request: NextRequest) {
         headers: {
           Accept: 'application/json',
         },
+        signal: AbortSignal.timeout(8000),
         next: { revalidate: 300 },
       }
     );
 
     if (!response.ok) {
       console.warn(`[TejHQ] Stock quote request failed with HTTP ${response.status}`);
-      const benchmark = REFERENCE_BENCHMARKS[symbol];
+      const benchmark = getMatchingBenchmark(symbol, exchange);
       if (benchmark) {
         const data = {
           symbol,
-          exchange: benchmark.exchange || exchange,
+          exchange: benchmark.exchange,
           price: benchmark.price,
           change: benchmark.change,
           changePercent: benchmark.changePercent,
@@ -155,7 +185,7 @@ export async function GET(request: NextRequest) {
           provider: 'TejHQ',
           message: `TejHQ returned HTTP ${response.status}. Check the API key and base URL.`,
         },
-        { status: 502 }
+        { status: 502, noStore: true }
       );
     }
 
@@ -182,7 +212,7 @@ export async function GET(request: NextRequest) {
         price,
         change,
         changePercent,
-        lastUpdated: quote.date ? `${quote.date}T00:00:00.000Z` : new Date().toISOString(),
+        lastUpdated: parseQuoteTimestamp(quote.date),
         provider: 'TejHQ EOD',
         status: 'success',
       };
@@ -190,11 +220,11 @@ export async function GET(request: NextRequest) {
       return jsonResponse(quoteData, { cacheHit: false });
     }
 
-    const fallbackBench = REFERENCE_BENCHMARKS[symbol];
+    const fallbackBench = getMatchingBenchmark(symbol, exchange);
     if (fallbackBench) {
       const benchData = {
         symbol,
-        exchange: fallbackBench.exchange || exchange,
+        exchange: fallbackBench.exchange,
         price: fallbackBench.price,
         change: fallbackBench.change,
         changePercent: fallbackBench.changePercent,
@@ -206,20 +236,23 @@ export async function GET(request: NextRequest) {
       return jsonResponse(benchData, { cacheHit: false });
     }
 
-    return jsonResponse({
-      symbol,
-      exchange,
-      status: 'unavailable',
-      provider: 'TejHQ',
-      message: 'TejHQ responded, but its quote did not include a valid price.',
-    });
+    return jsonResponse(
+      {
+        symbol,
+        exchange,
+        status: 'unavailable',
+        provider: 'TejHQ',
+        message: 'TejHQ responded, but its quote did not include a valid price.',
+      },
+      { status: 502, noStore: true }
+    );
   } catch (error) {
     console.warn('[TejHQ] Stock quote proxy error:', error instanceof Error ? error.message : 'Unknown error');
-    const benchmark = REFERENCE_BENCHMARKS[symbol];
+    const benchmark = getMatchingBenchmark(symbol, exchange);
     if (benchmark) {
       const benchData = {
         symbol,
-        exchange: benchmark.exchange || exchange,
+        exchange: benchmark.exchange,
         price: benchmark.price,
         change: benchmark.change,
         changePercent: benchmark.changePercent,
@@ -231,12 +264,15 @@ export async function GET(request: NextRequest) {
       return jsonResponse(benchData, { cacheHit: false });
     }
 
-    return jsonResponse({
-      symbol,
-      exchange,
-      status: 'unavailable',
-      provider: 'TejHQ',
-      message: 'Could not reach TejHQ. Check the base URL and network connection.',
-    });
+    return jsonResponse(
+      {
+        symbol,
+        exchange,
+        status: 'unavailable',
+        provider: 'TejHQ',
+        message: 'Could not reach TejHQ. Check the base URL and network connection.',
+      },
+      { status: 502, noStore: true }
+    );
   }
 }

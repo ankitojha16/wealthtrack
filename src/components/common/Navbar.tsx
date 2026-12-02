@@ -106,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQuickAdd, onOpenCommandPal
             >
               <Search className="w-3.5 h-3.5" />
               <span className="text-[11px] font-medium">Search</span>
-              <kbd className="px-1 py-0.2 rounded bg-slate-200/70 dark:bg-slate-800 text-[10px] font-mono font-bold text-slate-500">⌘K</kbd>
+              <kbd className="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-[10px] font-mono font-bold text-slate-500">⌘K</kbd>
             </button>
           )}
 

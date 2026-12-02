@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useId } from 'react';
 import { formatCurrency } from '@/lib/formatters';
 import { TrendingUp, Clock } from 'lucide-react';
 
@@ -17,14 +17,15 @@ interface LineTrendChartProps {
   onRecordSnapshot?: () => void;
 }
 
-export const LineTrendChart: React.FC<LineTrendChartProps> = ({
+export const LineTrendChart: React.FC<LineTrendChartProps> = React.memo(function LineTrendChart({
   data,
   currencySymbol = '₹',
   height = 240,
   emptyMessage = 'No historical data yet. Keep using WealthTrack to build your financial trend.',
   onRecordSnapshot,
-}) => {
+}) {
   const [activePoint, setActivePoint] = useState<DataPoint | null>(null);
+  const gradientId = useId().replace(/:/g, '');
 
   if (!data || data.length < 2) {
     return (
@@ -59,12 +60,13 @@ export const LineTrendChart: React.FC<LineTrendChartProps> = ({
   const graphWidth = width - paddingX * 2;
   const graphHeight = height - paddingY * 2;
 
-  // Calculate coordinates
   const points = data.map((d, i) => {
     const x = paddingX + (i / (data.length - 1)) * graphWidth;
     const y = height - paddingY - ((d.value - minVal) / range) * graphHeight;
     return { ...d, x, y };
   });
+
+  const labelStep = points.length > 6 ? Math.ceil(points.length / 6) : 1;
 
   const pathD = points.reduce((acc, pt, i) => {
     return i === 0 ? `M ${pt.x},${pt.y}` : `${acc} L ${pt.x},${pt.y}`;
@@ -75,9 +77,9 @@ export const LineTrendChart: React.FC<LineTrendChartProps> = ({
   return (
     <div className="w-full">
       <div className="relative w-full overflow-hidden">
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto overflow-visible">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto overflow-visible" role="img" aria-label="Trend line chart">
           <defs>
-            <linearGradient id="trendGradient" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#0284c7" stopOpacity="0.25" />
               <stop offset="100%" stopColor="#0284c7" stopOpacity="0.0" />
             </linearGradient>
@@ -112,33 +114,49 @@ export const LineTrendChart: React.FC<LineTrendChartProps> = ({
           />
 
           {/* Area fill */}
-          <path d={areaD} fill="url(#trendGradient)" />
+          <path d={areaD} fill={`url(#${gradientId})`} />
 
           {/* Line stroke */}
           <path d={pathD} fill="none" stroke="#0284c7" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
 
           {/* Interactive circles */}
-          {points.map((pt, i) => (
-            <g key={i} className="cursor-pointer" onMouseEnter={() => setActivePoint(pt)} onMouseLeave={() => setActivePoint(null)}>
-              <circle
-                cx={pt.x}
-                cy={pt.y}
-                r={activePoint?.label === pt.label ? 6 : 4}
-                fill="#ffffff"
-                stroke="#0284c7"
-                strokeWidth="2.5"
-                className="transition-all"
-              />
-              <text
-                x={pt.x}
-                y={height - 10}
-                textAnchor="middle"
-                className="text-[10px] fill-slate-400 dark:fill-slate-500 font-medium select-none"
+          {points.map((pt, i) => {
+            const showLabel = i % labelStep === 0 || i === points.length - 1;
+            return (
+              <g
+                key={`${pt.label}-${i}`}
+                tabIndex={0}
+                role="button"
+                aria-label={`${pt.label}: ${formatCurrency(pt.value, { symbol: currencySymbol })}`}
+                className="cursor-pointer focus:outline-none"
+                onMouseEnter={() => setActivePoint(pt)}
+                onMouseLeave={() => setActivePoint(null)}
+                onFocus={() => setActivePoint(pt)}
+                onBlur={() => setActivePoint(null)}
+                onClick={() => setActivePoint((prev) => (prev?.label === pt.label ? null : pt))}
               >
-                {pt.label}
-              </text>
-            </g>
-          ))}
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={activePoint?.label === pt.label ? 6 : 4}
+                  fill="#ffffff"
+                  stroke="#0284c7"
+                  strokeWidth="2.5"
+                  className="transition-all"
+                />
+                {showLabel && (
+                  <text
+                    x={pt.x}
+                    y={height - 10}
+                    textAnchor="middle"
+                    className="text-[10px] fill-slate-400 dark:fill-slate-500 font-medium select-none"
+                  >
+                    {pt.label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
         </svg>
 
         {/* Hover Tooltip display */}
@@ -155,4 +173,4 @@ export const LineTrendChart: React.FC<LineTrendChartProps> = ({
       </div>
     </div>
   );
-};
+});

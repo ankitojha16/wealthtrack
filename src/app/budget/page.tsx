@@ -1,22 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
-import { formatCurrency, formatPercent, formatDate, getCurrentMonthYearString, formatMonthYear } from '@/lib/formatters';
-import { DEFAULT_EXPENSE_CATEGORIES } from '@/lib/data/categories';
-import { TransactionModal } from '@/components/budget/TransactionModal';
+import { formatCurrency, formatPercent, formatDate, getCurrentMonthYearString, formatMonthYear, parseDateSafe } from '@/lib/formatters';
+import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from '@/lib/data/categories';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { Transaction } from '@/types';
 import { Modal } from '@/components/common/Modal';
 import { exportTransactionsCSV } from '@/lib/export-import';
-import { CSVImportModal } from '@/components/budget/CSVImportModal';
-import { SubscriptionsManager } from '@/components/budget/SubscriptionsManager';
 import { RecurringBurnCard } from '@/components/budget/RecurringBurnCard';
 import {
-  PieChart,
   Plus,
   Search,
-  Filter,
   ArrowDownRight,
   ArrowUpRight,
   Edit2,
@@ -30,14 +26,37 @@ import {
   Repeat,
 } from 'lucide-react';
 
+const TransactionModal = dynamic(
+  () => import('@/components/budget/TransactionModal').then((m) => m.TransactionModal),
+  { ssr: false }
+);
+const CSVImportModal = dynamic(
+  () => import('@/components/budget/CSVImportModal').then((m) => m.CSVImportModal),
+  { ssr: false }
+);
+const SubscriptionsManager = dynamic(
+  () => import('@/components/budget/SubscriptionsManager').then((m) => m.SubscriptionsManager),
+  { ssr: false }
+);
+
+const CATEGORY_COLORS: Record<string, string> = {
+  Food: '#f97316',
+  Transport: '#06b6d4',
+  Housing: '#3b82f6',
+  Education: '#8b5cf6',
+  Shopping: '#ec4899',
+  Entertainment: '#a855f7',
+  Bills: '#ef4444',
+  Healthcare: '#10b981',
+  Travel: '#14b8a6',
+  Other: '#64748b',
+};
+
 export default function BudgetPage() {
   const {
     transactions,
     budgets,
     saveCategoryBudget,
-    monthlyIncome,
-    monthlyExpenses,
-    monthlySavings,
     settings,
     addTransaction,
     editTransaction,
@@ -67,7 +86,7 @@ export default function BudgetPage() {
   const [newLimitInput, setNewLimitInput] = useState('');
 
   // Available unique months from transactions & current
-  const availableMonths = React.useMemo(() => {
+  const availableMonths = useMemo(() => {
     const set = new Set<string>();
     set.add(currentMonthYear);
     transactions.forEach((t) => {
@@ -78,65 +97,77 @@ export default function BudgetPage() {
     return Array.from(set).sort().reverse();
   }, [transactions, currentMonthYear]);
 
-  // Calculate spending per category for selected month
-  const expenseByCategory: Record<string, number> = {};
-  transactions
-    .filter((t) => t.type === 'expense' && t.date.startsWith(selectedMonth))
-    .forEach((t) => {
-      expenseByCategory[t.category] = (expenseByCategory[t.category] || 0) + t.amount;
+  // Filter category options including expense, income, and any imported/custom categories
+  const categoryFilterOptions = useMemo(() => {
+    const set = new Set<string>([
+      ...DEFAULT_EXPENSE_CATEGORIES.map((c) => c.name),
+      ...DEFAULT_INCOME_CATEGORIES.map((c) => c.name),
+    ]);
+    transactions.forEach((t) => {
+      if (t.category) set.add(t.category);
     });
+    return Array.from(set);
+  }, [transactions]);
 
-  const selectedMonthIncome = transactions
-    .filter((t) => t.type === 'income' && t.date.startsWith(selectedMonth))
-    .reduce((sum, t) => sum + (t.amount || 0), 0);
+  // Calculate spending & income per category for selected month
+  const { expenseByCategory, selectedMonthIncome, totalSpentAgainstBudget } = useMemo(() => {
+    const byCat: Record<string, number> = {};
+    let income = 0;
+    let spent = 0;
+
+    for (const t of transactions) {
+      if (!t.date.startsWith(selectedMonth)) continue;
+      if (t.type === 'expense') {
+        byCat[t.category] = (byCat[t.category] || 0) + t.amount;
+        spent += t.amount;
+      } else if (t.type === 'income') {
+        income += t.amount || 0;
+      }
+    }
+    return { expenseByCategory: byCat, selectedMonthIncome: income, totalSpentAgainstBudget: spent };
+  }, [transactions, selectedMonth]);
 
   // Calculate budget totals
-  const totalBudgetLimit = budgets.reduce((sum, b) => sum + (b.monthlyLimit || 0), 0);
-  const totalSpentAgainstBudget = Object.values(expenseByCategory).reduce((sum, val) => sum + val, 0);
-  const totalRemainingBudget = Math.max(0, totalBudgetLimit - totalSpentAgainstBudget);
+  const totalBudgetLimit = useMemo(
+    () => budgets.reduce((sum, b) => sum + (b.monthlyLimit || 0), 0),
+    [budgets]
+  );
+  const rawRemainingBudget = totalBudgetLimit - totalSpentAgainstBudget;
   const overallSpendingPercent = totalBudgetLimit > 0 ? (totalSpentAgainstBudget / totalBudgetLimit) * 100 : 0;
 
-  // Filtered transactions
-  const filteredTransactions = transactions
-    .filter((t) => {
-      const matchPeriod = filterPeriod === 'all' || t.date.startsWith(selectedMonth);
-      const matchType = filterType === 'all' || t.type === filterType;
-      const matchCategory = filterCategory === 'all' || t.category === filterCategory;
-      const query = search.toLowerCase();
-      const matchSearch =
-        !search ||
-        t.category.toLowerCase().includes(query) ||
-        (t.description && t.description.toLowerCase().includes(query)) ||
-        ((t.paymentMethod || '').toLowerCase().includes(query));
-      return matchPeriod && matchType && matchCategory && matchSearch;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'date_desc') return new Date(b.date).getTime() - new Date(a.date).getTime();
-      if (sortBy === 'date_asc') return new Date(a.date).getTime() - new Date(b.date).getTime();
-      if (sortBy === 'amount_desc') return b.amount - a.amount;
-      if (sortBy === 'amount_asc') return a.amount - b.amount;
-      return 0;
-    });
+  // Filtered & sorted transactions
+  const filteredTransactions = useMemo(() => {
+    const query = search.toLowerCase();
+    return transactions
+      .filter((t) => {
+        const matchPeriod = filterPeriod === 'all' || t.date.startsWith(selectedMonth);
+        const matchType = filterType === 'all' || t.type === filterType;
+        const matchCategory = filterCategory === 'all' || t.category === filterCategory;
+        const matchSearch =
+          !search ||
+          t.category.toLowerCase().includes(query) ||
+          (t.description && t.description.toLowerCase().includes(query)) ||
+          ((t.paymentMethod || '').toLowerCase().includes(query));
+        return matchPeriod && matchType && matchCategory && matchSearch;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'date_desc') return parseDateSafe(b.date).getTime() - parseDateSafe(a.date).getTime();
+        if (sortBy === 'date_asc') return parseDateSafe(a.date).getTime() - parseDateSafe(b.date).getTime();
+        if (sortBy === 'amount_desc') return b.amount - a.amount;
+        if (sortBy === 'amount_asc') return a.amount - b.amount;
+        return 0;
+      });
+  }, [transactions, filterPeriod, selectedMonth, filterType, filterCategory, search, sortBy]);
 
-  // Prepare Donut chart segments
-  const categoryColors: Record<string, string> = {
-    Food: '#f97316',
-    Transport: '#06b6d4',
-    Housing: '#3b82f6',
-    Education: '#8b5cf6',
-    Shopping: '#ec4899',
-    Entertainment: '#a855f7',
-    Bills: '#ef4444',
-    Healthcare: '#10b981',
-    Travel: '#14b8a6',
-    Other: '#64748b',
-  };
-
-  const donutSegments = Object.entries(expenseByCategory).map(([label, value]) => ({
-    label,
-    value,
-    color: categoryColors[label] || '#0284c7',
-  }));
+  const donutSegments = useMemo(
+    () =>
+      Object.entries(expenseByCategory).map(([label, value]) => ({
+        label,
+        value,
+        color: CATEGORY_COLORS[label] || '#0284c7',
+      })),
+    [expenseByCategory]
+  );
 
   const handleOpenLimitModal = (category: string) => {
     const existing = budgets.find((b) => b.category === category);
@@ -172,6 +203,7 @@ export default function BudgetPage() {
           <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-300 shadow-sm">
             <Calendar className="w-3.5 h-3.5 text-sky-500" />
             <select
+              aria-label="Select budget month"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
@@ -187,7 +219,7 @@ export default function BudgetPage() {
           <button
             type="button"
             onClick={() => setIsCSVModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-xs transition-all"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-sm transition-all"
           >
             <UploadCloud className="w-3.5 h-3.5 text-sky-500" />
             <span>Import CSV</span>
@@ -196,7 +228,7 @@ export default function BudgetPage() {
           <button
             type="button"
             onClick={() => setIsSubscriptionsOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-xs transition-all"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-sm transition-all"
           >
             <Repeat className="w-3.5 h-3.5 text-purple-500" />
             <span>Subscriptions & Bills</span>
@@ -256,9 +288,21 @@ export default function BudgetPage() {
           </div>
 
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">Remaining Budget</span>
-            <span className={`text-xl sm:text-2xl font-black ${totalRemainingBudget > 0 ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`}>
-              {formatCurrency(totalRemainingBudget, { symbol: settings.currencySymbol })}
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+              {totalBudgetLimit > 0 && rawRemainingBudget < 0 ? 'Over Budget By' : 'Remaining Budget'}
+            </span>
+            <span
+              className={`text-xl sm:text-2xl font-black ${
+                totalBudgetLimit === 0
+                  ? 'text-slate-400'
+                  : rawRemainingBudget < 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-sky-600 dark:text-sky-400'
+              }`}
+            >
+              {totalBudgetLimit === 0
+                ? formatCurrency(0, { symbol: settings.currencySymbol })
+                : formatCurrency(Math.abs(rawRemainingBudget), { symbol: settings.currencySymbol })}
             </span>
           </div>
         </div>
@@ -290,7 +334,7 @@ export default function BudgetPage() {
       {/* Recurring Commitments & Subscriptions Fixed Overhead Banner */}
       <RecurringBurnCard
         transactions={transactions}
-        monthlyIncome={monthlyIncome}
+        monthlyIncome={selectedMonthIncome}
         currencySymbol={settings.currencySymbol}
         onOpenSubscriptionsManager={() => setIsSubscriptionsOpen(true)}
       />
@@ -440,20 +484,22 @@ export default function BudgetPage() {
 
             {/* Category Dropdown */}
             <select
+              aria-label="Filter by category"
               value={filterCategory}
               onChange={(e) => setFilterCategory(e.target.value)}
               className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-300"
             >
               <option value="all">All Categories</option>
-              {DEFAULT_EXPENSE_CATEGORIES.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
+              {categoryFilterOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
                 </option>
               ))}
             </select>
 
             {/* Sort Dropdown */}
             <select
+              aria-label="Sort transactions"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-300"
@@ -483,6 +529,7 @@ export default function BudgetPage() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Search transactions"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by category, payment method, or notes..."
@@ -522,7 +569,7 @@ export default function BudgetPage() {
                           {tx.category}
                         </span>
                         {tx.isRecurring && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-400 font-medium">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-400 font-medium">
                             Recurring
                           </span>
                         )}
@@ -551,26 +598,28 @@ export default function BudgetPage() {
                       {formatCurrency(tx.amount, { symbol: settings.currencySymbol })}
                     </span>
 
-                    <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity">
+                    <div className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 flex items-center gap-1 transition-opacity">
                       <button
                         type="button"
+                        aria-label={`Edit ${tx.category} transaction`}
                         onClick={() => {
                           setEditingTx(tx);
                           setIsTxModalOpen(true);
                         }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                         title="Edit transaction"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
+                        aria-label={`Delete ${tx.category} transaction`}
                         onClick={() => {
                           if (confirm('Are you sure you want to delete this transaction?')) {
                             removeTransaction(tx.id);
                           }
                         }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
                         title="Delete transaction"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -585,22 +634,24 @@ export default function BudgetPage() {
       </div>
 
       {/* Transaction Modal */}
-      <TransactionModal
-        isOpen={isTxModalOpen}
-        onClose={() => {
-          setIsTxModalOpen(false);
-          setEditingTx(null);
-        }}
-        initialData={editingTx}
-        defaultType={txDefaultType}
-        onSave={async (data) => {
-          if (editingTx) {
-            await editTransaction({ ...editingTx, ...data });
-          } else {
-            await addTransaction(data);
-          }
-        }}
-      />
+      {isTxModalOpen && (
+        <TransactionModal
+          isOpen={isTxModalOpen}
+          onClose={() => {
+            setIsTxModalOpen(false);
+            setEditingTx(null);
+          }}
+          initialData={editingTx}
+          defaultType={txDefaultType}
+          onSave={async (data) => {
+            if (editingTx) {
+              await editTransaction({ ...editingTx, ...data });
+            } else {
+              await addTransaction(data);
+            }
+          }}
+        />
+      )}
 
       {/* Set Category Budget Limit Modal */}
       <Modal
@@ -611,7 +662,7 @@ export default function BudgetPage() {
         <form onSubmit={handleSaveBudgetLimit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Monthly Limit Amount (₹)
+              Monthly Limit Amount ({settings.currencySymbol || '₹'})
             </label>
             <input
               type="number"

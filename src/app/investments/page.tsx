@@ -1,18 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { formatCurrency, formatPercent, formatDate } from '@/lib/formatters';
-import { InvestmentModal } from '@/components/investments/InvestmentModal';
-import { ValueUpdateModal } from '@/components/investments/ValueUpdateModal';
-import { InvestmentDetailsModal } from '@/components/investments/InvestmentDetailsModal';
-import { PortfolioRebalanceModal } from '@/components/investments/PortfolioRebalanceModal';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { Investment, InvestmentType } from '@/types';
 import { INVESTMENT_TYPES } from '@/lib/data/categories';
 import { fetchStockQuote } from '@/lib/stocks';
 import {
-  TrendingUp,
   Plus,
   Search,
   LineChart,
@@ -21,10 +17,43 @@ import {
   Trash2,
   RefreshCw,
   Sparkles,
-  Layers,
-  ArrowRight,
   Scale,
 } from 'lucide-react';
+
+const InvestmentModal = dynamic(
+  () => import('@/components/investments/InvestmentModal').then((m) => m.InvestmentModal),
+  { ssr: false }
+);
+const ValueUpdateModal = dynamic(
+  () => import('@/components/investments/ValueUpdateModal').then((m) => m.ValueUpdateModal),
+  { ssr: false }
+);
+const InvestmentDetailsModal = dynamic(
+  () => import('@/components/investments/InvestmentDetailsModal').then((m) => m.InvestmentDetailsModal),
+  { ssr: false }
+);
+const PortfolioRebalanceModal = dynamic(
+  () => import('@/components/investments/PortfolioRebalanceModal').then((m) => m.PortfolioRebalanceModal),
+  { ssr: false }
+);
+
+const TYPE_COLORS: Record<string, string> = {
+  SIP: '#0284c7',
+  Lumpsum: '#0ea5e9',
+  FD: '#10b981',
+  'Mutual Fund': '#0284c7',
+  'Fixed Deposit': '#10b981',
+  'Recurring Deposit': '#059669',
+  PPF: '#8b5cf6',
+  EPF: '#a855f7',
+  NPS: '#f59e0b',
+  Gold: '#eab308',
+  Bonds: '#6366f1',
+  Stocks: '#06b6d4',
+  Other: '#ec4899',
+  'Fixed Deposit (FD)': '#10b981',
+  'Recurring Deposit (RD)': '#059669',
+};
 
 export default function InvestmentsPage() {
   const {
@@ -40,8 +69,6 @@ export default function InvestmentsPage() {
     removeInvestment,
   } = useFinance();
 
-
-
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isRebalanceModalOpen, setIsRebalanceModalOpen] = useState(false);
   const [editingInvestment, setEditingInvestment] = useState<Investment | null>(null);
@@ -51,6 +78,7 @@ export default function InvestmentsPage() {
   const [filterType, setFilterType] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [isRefreshingStocks, setIsRefreshingStocks] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
   const openAddInvestment = (type: InvestmentType = 'SIP') => {
     setEditingInvestment(null);
@@ -58,77 +86,88 @@ export default function InvestmentsPage() {
     setIsManualModalOpen(true);
   };
 
-  const filtered = investments.filter((inv) => {
-    const matchType = filterType === 'all' || inv.type === filterType;
+  const availableFilterTypes = useMemo(() => {
+    const set = new Set<string>(INVESTMENT_TYPES);
+    investments.forEach((inv) => {
+      if (inv.type) set.add(inv.type);
+    });
+    return Array.from(set);
+  }, [investments]);
+
+  const filtered = useMemo(() => {
     const query = search.toLowerCase();
-    const matchSearch =
-      !search ||
-      inv.name.toLowerCase().includes(query) ||
-      inv.type.toLowerCase().includes(query) ||
-      (inv.symbol && inv.symbol.toLowerCase().includes(query)) ||
-      (inv.notes && inv.notes.toLowerCase().includes(query));
-    return matchType && matchSearch;
-  });
+    return investments.filter((inv) => {
+      const matchType = filterType === 'all' || inv.type === filterType;
+      const matchSearch =
+        !search ||
+        inv.name.toLowerCase().includes(query) ||
+        inv.type.toLowerCase().includes(query) ||
+        (inv.symbol && inv.symbol.toLowerCase().includes(query)) ||
+        (inv.notes && inv.notes.toLowerCase().includes(query));
+      return matchType && matchSearch;
+    });
+  }, [investments, filterType, search]);
 
-  // Calculate valuations by category
-  const stocksInvestments = investments.filter((i) => i.type === 'Stocks');
-  const stocksValuation = stocksInvestments.reduce((sum, i) => sum + i.currentValue, 0);
+  const {
+    stocksInvestments,
+    stocksValuation,
+    mfValuation,
+    fdValuation,
+    goldValuation,
+    donutSegments,
+  } = useMemo(() => {
+    const stocks: Investment[] = [];
+    let sVal = 0;
+    let mVal = 0;
+    let fVal = 0;
+    let gVal = 0;
+    const byType: Record<string, number> = {};
 
-  const mfInvestments = investments.filter((i) => i.type === 'SIP' || i.type === 'Lumpsum' || i.type === 'Mutual Fund');
-  const mfValuation = mfInvestments.reduce((sum, i) => sum + i.currentValue, 0);
+    for (const inv of investments) {
+      if (inv.type === 'Stocks') {
+        stocks.push(inv);
+        sVal += inv.currentValue;
+      } else if (inv.type === 'SIP' || inv.type === 'Lumpsum' || inv.type === 'Mutual Fund') {
+        mVal += inv.currentValue;
+      } else if (inv.type === 'FD' || inv.type === 'Fixed Deposit' || inv.type === 'Fixed Deposit (FD)') {
+        fVal += inv.currentValue;
+      } else if (inv.type === 'Gold') {
+        gVal += inv.currentValue;
+      }
 
-  const fdInvestments = investments.filter(
-    (i) => i.type === 'FD' || i.type === 'Fixed Deposit' || i.type === 'Fixed Deposit (FD)'
-  );
-  const fdValuation = fdInvestments.reduce((sum, i) => sum + i.currentValue, 0);
+      let cleanType = inv.type as string;
+      if (cleanType === 'FD' || cleanType === 'Fixed Deposit (FD)') cleanType = 'Fixed Deposit';
+      if (cleanType === 'RD') cleanType = 'Recurring Deposit';
+      if (cleanType === 'Other Investment') cleanType = 'Other';
+      byType[cleanType] = (byType[cleanType] || 0) + inv.currentValue;
+    }
 
-  const goldInvestments = investments.filter((i) => i.type === 'Gold');
-  const goldValuation = goldInvestments.reduce((sum, i) => sum + i.currentValue, 0);
+    const segments = Object.entries(byType).map(([label, value]) => ({
+      label,
+      value,
+      color: TYPE_COLORS[label] || '#0284c7',
+    }));
 
-  // Category distribution for Donut Chart — normalize legacy aliases
-  const invByType: Record<string, number> = {};
-  investments.forEach((inv) => {
-    let cleanType = inv.type;
-    if (cleanType === 'FD' || cleanType === 'Fixed Deposit (FD)') cleanType = 'Fixed Deposit';
-    if (cleanType === 'RD') cleanType = 'Recurring Deposit';
-    if (cleanType === 'Other Investment') cleanType = 'Other';
-    invByType[cleanType] = (invByType[cleanType] || 0) + inv.currentValue;
-  });
+    return {
+      stocksInvestments: stocks,
+      stocksValuation: sVal,
+      mfValuation: mVal,
+      fdValuation: fVal,
+      goldValuation: gVal,
+      donutSegments: segments,
+    };
+  }, [investments]);
 
-  const typeColors: Record<string, string> = {
-    SIP: '#0284c7',
-    Lumpsum: '#0ea5e9',
-    FD: '#10b981',
-    'Mutual Fund': '#0284c7',
-    'Fixed Deposit': '#10b981',
-    'Recurring Deposit': '#059669',
-    PPF: '#8b5cf6',
-    EPF: '#a855f7',
-    NPS: '#f59e0b',
-    Gold: '#eab308',
-    Bonds: '#6366f1',
-    Stocks: '#06b6d4',
-    Other: '#ec4899',
-    // Legacy aliases for old stored data
-    'Fixed Deposit (FD)': '#10b981',
-    'Recurring Deposit (RD)': '#059669',
-  };
-
-  const donutSegments = Object.entries(invByType).map(([label, value]) => ({
-    label,
-    value,
-    color: typeColors[label] || '#0284c7',
-  }));
-
-  // Manual stock price refresh handler (parallelized for maximum performance)
+  // Manual stock price refresh handler (parallelized)
   const handleRefreshStockPrices = async () => {
     if (isRefreshingStocks || stocksInvestments.length === 0) return;
     setIsRefreshingStocks(true);
+    setRefreshNotice(null);
 
     try {
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         stocksInvestments.map(async (stock) => {
-          if (!stock.symbol) return;
+          if (!stock.symbol) return false;
           const quote = await fetchStockQuote(stock.symbol, stock.exchange || 'NSE');
           if (quote.status === 'success' && quote.price > 0 && stock.quantity) {
             const newCurrentVal = Math.round(stock.quantity * quote.price);
@@ -136,12 +175,33 @@ export default function InvestmentsPage() {
               ...stock,
               currentPrice: quote.price,
               currentValue: newCurrentVal,
+              priceSource: 'api',
+              apiProvider: quote.provider || stock.apiProvider,
               apiLastUpdated: new Date().toISOString(),
               apiStatus: 'success',
             });
+            return true;
           }
+          return false;
         })
       );
+
+      const updatedCount = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+      const totalWithSymbol = stocksInvestments.filter((s) => Boolean(s.symbol)).length;
+      if (updatedCount > 0) {
+        setRefreshNotice({
+          type: updatedCount === totalWithSymbol ? 'success' : 'warning',
+          text:
+            updatedCount === totalWithSymbol
+              ? `Refreshed live prices for ${updatedCount} stock position${updatedCount > 1 ? 's' : ''}.`
+              : `Updated ${updatedCount} of ${totalWithSymbol} stocks. Some live quotes were unavailable.`,
+        });
+      } else {
+        setRefreshNotice({
+          type: 'warning',
+          text: 'Live stock quotes are currently unavailable. You can still update prices manually.',
+        });
+      }
     } finally {
       setIsRefreshingStocks(false);
     }
@@ -183,7 +243,7 @@ export default function InvestmentsPage() {
           <button
             type="button"
             onClick={() => setIsRebalanceModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-xs transition-all"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-sm transition-all"
           >
             <Scale className="w-3.5 h-3.5 text-sky-500" />
             <span>Rebalance Portfolio</span>
@@ -194,7 +254,7 @@ export default function InvestmentsPage() {
               type="button"
               onClick={handleRefreshStockPrices}
               disabled={isRefreshingStocks}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 shadow-sm disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm disabled:opacity-50"
               title="Refresh stock quotes via API"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingStocks ? 'animate-spin' : ''}`} />
@@ -389,7 +449,7 @@ export default function InvestmentsPage() {
                       <div className="flex items-center gap-2.5">
                         <span
                           className="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider text-white"
-                          style={{ backgroundColor: typeColors[inv.type] || '#0284c7' }}
+                          style={{ backgroundColor: TYPE_COLORS[inv.type] || '#0284c7' }}
                         >
                           {inv.type}
                         </span>
@@ -417,14 +477,10 @@ export default function InvestmentsPage() {
                         </button>
                         <button
                           type="button"
+                          aria-label={`Edit ${inv.name}`}
                           onClick={() => {
-                            if (isStock) {
-                              setEditingInvestment(inv);
-                              setIsManualModalOpen(true);
-                            } else {
-                              setEditingInvestment(inv);
-                              setIsManualModalOpen(true);
-                            }
+                            setEditingInvestment(inv);
+                            setIsManualModalOpen(true);
                           }}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                           title="Edit details"
@@ -433,6 +489,7 @@ export default function InvestmentsPage() {
                         </button>
                         <button
                           type="button"
+                          aria-label={`Delete ${inv.name}`}
                           onClick={() => {
                             if (confirm(`Remove investment "${inv.name}"?`)) {
                               removeInvestment(inv.id);

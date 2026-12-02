@@ -48,7 +48,7 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(function DonutCh
     <div className="flex flex-col sm:flex-row items-center gap-6 justify-center">
       {/* SVG Donut */}
       <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="transform -rotate-90">
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="transform -rotate-90" role="img" aria-label="Distribution donut chart">
           {filteredData.map((item, index) => {
             const percent = (item.value / total) * 100;
             const strokeDasharray = `${(percent * circumference) / 100} ${circumference}`;
@@ -68,9 +68,21 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(function DonutCh
                 strokeWidth={isHovered ? strokeWidth + 4 : strokeWidth}
                 strokeDasharray={strokeDasharray}
                 strokeDashoffset={strokeDashoffset}
-                className="transition-all duration-200 cursor-pointer"
+                tabIndex={0}
+                role="button"
+                aria-label={`${item.label}: ${formatCurrency(item.value, { symbol: currencySymbol, compact: true })} (${percent.toFixed(1)}%)`}
+                className="transition-all duration-200 cursor-pointer focus:outline-none"
                 onMouseEnter={() => setHoveredIndex(index)}
                 onMouseLeave={() => setHoveredIndex(null)}
+                onFocus={() => setHoveredIndex(index)}
+                onBlur={() => setHoveredIndex(null)}
+                onClick={() => setHoveredIndex((prev) => (prev === index ? null : index))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setHoveredIndex((prev) => (prev === index ? null : index));
+                  }
+                }}
               />
             );
           })}
@@ -114,6 +126,9 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(function DonutCh
               key={item.label}
               onMouseEnter={() => setHoveredIndex(index)}
               onMouseLeave={() => setHoveredIndex(null)}
+              onFocus={() => setHoveredIndex(index)}
+              onBlur={() => setHoveredIndex(null)}
+              onClick={() => setHoveredIndex((prev) => (prev === index ? null : index))}
               className={`flex items-center justify-between text-left p-1.5 rounded-lg transition-colors ${
                 isHovered ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
               }`}

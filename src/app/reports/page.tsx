@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { formatCurrency, formatPercent, formatDate, formatMonthYear, getCurrentMonthYearString } from '@/lib/formatters';
 import { LineTrendChart } from '@/components/charts/LineTrendChart';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { BarComparisonChart } from '@/components/charts/BarComparisonChart';
-import { TaxRegimeComparator } from '@/components/reports/TaxRegimeComparator';
 import { calculateEmergencyRunway } from '@/lib/calculations';
 import {
   FileBarChart2,
@@ -24,6 +24,24 @@ import {
   CreditCard,
   Target,
 } from 'lucide-react';
+
+const TaxRegimeComparator = dynamic(
+  () => import('@/components/reports/TaxRegimeComparator').then((m) => m.TaxRegimeComparator),
+  { ssr: false }
+);
+
+const CHART_PALETTE = [
+  '#0284c7',
+  '#10b981',
+  '#8b5cf6',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#ef4444',
+  '#14b8a6',
+  '#6366f1',
+  '#eab308',
+];
 
 export default function ReportsPage() {
   const {
@@ -49,7 +67,7 @@ export default function ReportsPage() {
     recordCurrentSnapshot,
   } = useFinance();
 
-  const emergencyRunway = React.useMemo(
+  const emergencyRunway = useMemo(
     () => calculateEmergencyRunway(liquidAssets, monthlyExpenses, totalMonthlyEmi),
     [liquidAssets, monthlyExpenses, totalMonthlyEmi]
   );
@@ -62,61 +80,96 @@ export default function ReportsPage() {
   const [comparisonMonth, setComparisonMonth] = useState<string>('');
 
   // Available unique months from transactions & snapshots
-  const monthsSet = new Set<string>();
-  monthsSet.add(currentMonthYear);
-  transactions.forEach((t) => monthsSet.add(t.date.substring(0, 7)));
-  snapshots.forEach((s) => monthsSet.add(s.monthYear));
-  const availableMonths = Array.from(monthsSet).sort().reverse();
+  const availableMonths = useMemo(() => {
+    const monthsSet = new Set<string>();
+    monthsSet.add(currentMonthYear);
+    transactions.forEach((t) => {
+      if (t.date && t.date.length >= 7) {
+        monthsSet.add(t.date.substring(0, 7));
+      }
+    });
+    snapshots.forEach((s) => {
+      if (s.monthYear) monthsSet.add(s.monthYear);
+    });
+    return Array.from(monthsSet).sort().reverse();
+  }, [transactions, snapshots, currentMonthYear]);
 
   // Selected month calculations
-  const monthTransactions = transactions.filter((t) => t.date.startsWith(selectedMonth));
-  const selectedIncome = monthTransactions
-    .filter((t) => t.type === 'income')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const selectedExpenses = monthTransactions
-    .filter((t) => t.type === 'expense')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const netCashFlow = selectedIncome - selectedExpenses - totalMonthlyEmi;
+  const { monthTransactions, selectedIncome, selectedExpenses, netCashFlow } = useMemo(() => {
+    const list = transactions.filter((t) => t.date && t.date.startsWith(selectedMonth));
+    let income = 0;
+    let expenses = 0;
+    for (const t of list) {
+      if (t.type === 'income') income += t.amount;
+      else if (t.type === 'expense') expenses += t.amount;
+    }
+    return {
+      monthTransactions: list,
+      selectedIncome: income,
+      selectedExpenses: expenses,
+      netCashFlow: income - expenses - totalMonthlyEmi,
+    };
+  }, [transactions, selectedMonth, totalMonthlyEmi]);
 
   // Comparison month calculations if selected
-  const compTransactions = comparisonMonth ? transactions.filter((t) => t.date.startsWith(comparisonMonth)) : [];
-  const compIncome = compTransactions
-    .filter((t) => t.type === 'income')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const compExpenses = compTransactions
-    .filter((t) => t.type === 'expense')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const compNetCashFlow = compIncome - compExpenses - totalMonthlyEmi;
+  const { compIncome, compExpenses, compNetCashFlow } = useMemo(() => {
+    if (!comparisonMonth) return { compIncome: 0, compExpenses: 0, compNetCashFlow: 0 };
+    let income = 0;
+    let expenses = 0;
+    for (const t of transactions) {
+      if (!t.date || !t.date.startsWith(comparisonMonth)) continue;
+      if (t.type === 'income') income += t.amount;
+      else if (t.type === 'expense') expenses += t.amount;
+    }
+    return { compIncome: income, compExpenses: expenses, compNetCashFlow: income - expenses - totalMonthlyEmi };
+  }, [transactions, comparisonMonth, totalMonthlyEmi]);
 
   // Authentic Snapshots for trend chart
-  const trendData = snapshots.map((s) => ({
-    label: s.monthYear,
-    value: s.netWorth,
-  }));
+  const trendData = useMemo(
+    () =>
+      snapshots.map((s) => ({
+        label: s.monthYear,
+        value: s.netWorth,
+      })),
+    [snapshots]
+  );
 
   // Investment distribution data
-  const invByType: Record<string, number> = {};
-  investments.forEach((inv) => {
-    invByType[inv.type] = (invByType[inv.type] || 0) + inv.currentValue;
-  });
-  const invSegments = Object.entries(invByType).map(([label, value]) => ({
-    label,
-    value,
-    color: '#0284c7',
-  }));
+  const invSegments = useMemo(() => {
+    const invByType: Record<string, number> = {};
+    investments.forEach((inv) => {
+      invByType[inv.type] = (invByType[inv.type] || 0) + inv.currentValue;
+    });
+    return Object.entries(invByType).map(([label, value], idx) => ({
+      label,
+      value,
+      color: CHART_PALETTE[idx % CHART_PALETTE.length],
+    }));
+  }, [investments]);
 
   // Expense distribution data
-  const expByCategory: Record<string, number> = {};
-  monthTransactions
-    .filter((t) => t.type === 'expense')
-    .forEach((t) => {
-      expByCategory[t.category] = (expByCategory[t.category] || 0) + t.amount;
-    });
-  const expSegments = Object.entries(expByCategory).map(([label, value]) => ({
-    label,
-    value,
-    color: '#f43f5e',
-  }));
+  const expSegments = useMemo(() => {
+    const expByCategory: Record<string, number> = {};
+    monthTransactions
+      .filter((t) => t.type === 'expense')
+      .forEach((t) => {
+        expByCategory[t.category] = (expByCategory[t.category] || 0) + t.amount;
+      });
+    return Object.entries(expByCategory).map(([label, value], idx) => ({
+      label,
+      value,
+      color: CHART_PALETTE[(idx + 4) % CHART_PALETTE.length],
+    }));
+  }, [monthTransactions]);
+
+  const emiPillarScore =
+    financialHealth.metrics.emiToIncomeRatio <= 15
+      ? 90
+      : financialHealth.metrics.emiToIncomeRatio <= 30
+        ? 70
+        : financialHealth.metrics.emiToIncomeRatio <= 45
+          ? 40
+          : 20;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
@@ -299,9 +352,15 @@ export default function ReportsPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex p-1.5 bg-slate-100 dark:bg-slate-800/60 rounded-2xl max-w-2xl no-print">
+      <div
+        role="tablist"
+        aria-label="Financial report sections"
+        className="flex p-1.5 bg-slate-100 dark:bg-slate-800/60 rounded-2xl max-w-2xl no-print"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
           onClick={() => setActiveTab('overview')}
           className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
             activeTab === 'overview'
@@ -313,6 +372,8 @@ export default function ReportsPage() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'monthly'}
           onClick={() => setActiveTab('monthly')}
           className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
             activeTab === 'monthly'
@@ -324,6 +385,8 @@ export default function ReportsPage() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'health'}
           onClick={() => setActiveTab('health')}
           className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
             activeTab === 'health'
@@ -335,6 +398,8 @@ export default function ReportsPage() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'tax'}
           onClick={() => setActiveTab('tax')}
           className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
             activeTab === 'tax'
@@ -708,14 +773,12 @@ export default function ReportsPage() {
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 space-y-2">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-slate-800 dark:text-slate-200">4. EMI-to-Income Burden</span>
-                  <span className="font-bold text-sky-600">
-                    {financialHealth.metrics.emiToIncomeRatio > 40 ? '30/100' : '85/100'}
-                  </span>
+                  <span className="font-bold text-sky-600">{emiPillarScore}/100</span>
                 </div>
                 <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-sky-500 rounded-full"
-                    style={{ width: `${financialHealth.metrics.emiToIncomeRatio > 40 ? 30 : 85}%` }}
+                    style={{ width: `${emiPillarScore}%` }}
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">

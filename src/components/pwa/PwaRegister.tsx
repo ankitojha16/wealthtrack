@@ -11,18 +11,23 @@ export const PwaRegister = () => {
 
   useEffect(() => {
     // 1. Service Worker Registration with a versioned URL so new deployments force a refresh.
+    const registerSW = () => {
+      navigator.serviceWorker
+        .register(`/sw.js?v=${encodeURIComponent(appVersion)}`)
+        .then((reg) => {
+          reg.update();
+        })
+        .catch((err) => {
+          console.warn('PWA ServiceWorker registration failed:', err);
+        });
+    };
+
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker
-          .register(`/sw.js?v=${encodeURIComponent(appVersion)}`)
-          .then((reg) => {
-            console.log('WealthTrack PWA ServiceWorker registered with scope:', reg.scope, 'version:', appVersion);
-            reg.update();
-          })
-          .catch((err) => {
-            console.warn('PWA ServiceWorker registration failed:', err);
-          });
-      });
+      if (document.readyState === 'complete') {
+        registerSW();
+      } else {
+        window.addEventListener('load', registerSW, { once: true });
+      }
     }
 
     // 2. Online / Offline status

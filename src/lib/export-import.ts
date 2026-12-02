@@ -1,5 +1,8 @@
 import { ExportPayload, exportAllData, importAllData } from './db';
 import { Transaction, Investment, Loan, Goal, MonthlySnapshot } from '@/types';
+import { sanitizeCSVCell } from './csv-parser';
+
+export { sanitizeCSVCell };
 
 /**
  * Trigger file download in browser
@@ -32,12 +35,12 @@ export async function downloadJSONBackup() {
 export function exportTransactionsCSV(transactions: Transaction[]) {
   const headers = ['Date', 'Type', 'Category', 'Amount', 'Payment Method', 'Description', 'Recurring'];
   const rows = transactions.map((t) => [
-    `"${t.date}"`,
-    `"${t.type}"`,
-    `"${t.category.replace(/"/g, '""')}"`,
-    t.amount,
-    `"${(t.paymentMethod || 'Other').replace(/"/g, '""')}"`,
-    `"${(t.description || '').replace(/"/g, '""')}"`,
+    sanitizeCSVCell(t.date),
+    sanitizeCSVCell(t.type),
+    sanitizeCSVCell(t.category || 'Other'),
+    t.amount ?? 0,
+    sanitizeCSVCell(t.paymentMethod || 'Other'),
+    sanitizeCSVCell(t.description || ''),
     t.isRecurring ? 'Yes' : 'No',
   ]);
 
@@ -52,17 +55,19 @@ export function exportTransactionsCSV(transactions: Transaction[]) {
 export function exportInvestmentsCSV(investments: Investment[]) {
   const headers = ['Name', 'Type', 'Invested Amount', 'Current Value', 'Gain/Loss', 'Return %', 'Last Updated', 'Notes'];
   const rows = investments.map((inv) => {
-    const gain = inv.currentValue - inv.investedAmount;
-    const ret = inv.investedAmount > 0 ? ((gain / inv.investedAmount) * 100).toFixed(2) : '0';
+    const invested = inv.investedAmount ?? 0;
+    const current = inv.currentValue ?? 0;
+    const gain = current - invested;
+    const ret = invested > 0 ? ((gain / invested) * 100).toFixed(2) : '0';
     return [
-      `"${inv.name.replace(/"/g, '""')}"`,
-      `"${inv.type}"`,
-      inv.investedAmount,
-      inv.currentValue,
+      sanitizeCSVCell(inv.name),
+      sanitizeCSVCell(inv.type),
+      invested,
+      current,
       gain,
       `"${ret}%"`,
-      `"${inv.lastUpdatedAt || ''}"`,
-      `"${(inv.notes || '').replace(/"/g, '""')}"`,
+      sanitizeCSVCell(inv.lastUpdatedAt || ''),
+      sanitizeCSVCell(inv.notes || ''),
     ];
   });
 
@@ -77,14 +82,14 @@ export function exportInvestmentsCSV(investments: Investment[]) {
 export function exportLoansCSV(loans: Loan[]) {
   const headers = ['Loan Name', 'Type', 'Original Amount', 'Outstanding Balance', 'Monthly EMI', 'EMIs Remaining', 'Interest Rate %', 'Next EMI Date'];
   const rows = loans.map((l) => [
-    `"${l.name.replace(/"/g, '""')}"`,
-    `"${l.type}"`,
-    l.originalAmount ?? l.outstandingAmount,
-    l.outstandingAmount,
-    l.monthlyEmi,
-    l.emisRemaining,
+    sanitizeCSVCell(l.name),
+    sanitizeCSVCell(l.type),
+    l.originalAmount ?? l.outstandingAmount ?? 0,
+    l.outstandingAmount ?? 0,
+    l.monthlyEmi ?? 0,
+    l.emisRemaining ?? 0,
     l.interestRate ?? 0,
-    `"${l.nextEmiDate || ''}"`,
+    sanitizeCSVCell(l.nextEmiDate || ''),
   ]);
 
   const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -98,16 +103,18 @@ export function exportLoansCSV(loans: Loan[]) {
 export function exportGoalsCSV(goals: Goal[]) {
   const headers = ['Goal Name', 'Category', 'Target Amount', 'Current Amount', 'Remaining', 'Progress %', 'Target Date', 'Monthly Contribution'];
   const rows = goals.map((g) => {
-    const remaining = Math.max(0, g.targetAmount - g.currentAmount);
-    const progress = g.targetAmount > 0 ? ((g.currentAmount / g.targetAmount) * 100).toFixed(1) : '0';
+    const target = g.targetAmount ?? 0;
+    const current = g.currentAmount ?? 0;
+    const remaining = Math.max(0, target - current);
+    const progress = target > 0 ? ((current / target) * 100).toFixed(1) : '0';
     return [
-      `"${g.name.replace(/"/g, '""')}"`,
-      `"${g.category}"`,
-      g.targetAmount,
-      g.currentAmount,
+      sanitizeCSVCell(g.name),
+      sanitizeCSVCell(g.category),
+      target,
+      current,
       remaining,
       `"${progress}%"`,
-      `"${g.targetDate || ''}"`,
+      sanitizeCSVCell(g.targetDate || ''),
       g.monthlyContribution || 0,
     ];
   });
@@ -123,10 +130,10 @@ export function exportGoalsCSV(goals: Goal[]) {
 export function exportSnapshotsCSV(snapshots: MonthlySnapshot[]) {
   const headers = ['Month', 'Net Worth', 'Total Assets', 'Total Liabilities', 'Investments Value', 'Outstanding Loans', 'Monthly Income', 'Monthly Expenses', 'Monthly Savings'];
   const rows = snapshots.map((s) => [
-    `"${s.monthYear}"`,
-    s.netWorth,
-    s.totalAssets,
-    s.totalLiabilities,
+    sanitizeCSVCell(s.monthYear),
+    s.netWorth ?? 0,
+    s.totalAssets ?? 0,
+    s.totalLiabilities ?? 0,
     s.totalInvestmentsValue ?? s.totalInvestments ?? 0,
     s.totalLoans ?? 0,
     s.income ?? 0,

@@ -1,28 +1,32 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { formatCurrency, formatPercent, formatDate } from '@/lib/formatters';
-import { LoanModal } from '@/components/loans/LoanModal';
-import { LoanAmortizationModal } from '@/components/loans/LoanAmortizationModal';
 import { Loan } from '@/types';
 import { calculateDebtFreedomForecast } from '@/lib/calculations';
 import {
   CreditCard,
   Plus,
-  AlertCircle,
   Calendar,
   CheckCircle2,
   Clock,
   Edit2,
   Trash2,
-  TrendingDown,
-  ShieldAlert,
   Calculator,
   Sparkles,
   Zap,
-  ArrowRight,
 } from 'lucide-react';
+
+const LoanModal = dynamic(
+  () => import('@/components/loans/LoanModal').then((m) => m.LoanModal),
+  { ssr: false }
+);
+const LoanAmortizationModal = dynamic(
+  () => import('@/components/loans/LoanAmortizationModal').then((m) => m.LoanAmortizationModal),
+  { ssr: false }
+);
 
 export default function LoansPage() {
   const {
@@ -36,10 +40,12 @@ export default function LoansPage() {
     removeLoan,
   } = useFinance();
 
+  const currency = settings.currencySymbol || '₹';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [amortizationLoan, setAmortizationLoan] = useState<Loan | null>(null);
   const [extraMonthlyPrepayment, setExtraMonthlyPrepayment] = useState<number>(0);
+  const [payingLoanId, setPayingLoanId] = useState<string | null>(null);
 
   const forecast = React.useMemo(
     () => calculateDebtFreedomForecast(loans, extraMonthlyPrepayment),
@@ -49,7 +55,7 @@ export default function LoansPage() {
   // Aggregate metrics
   const totalEmisRemainingCount = loans.reduce((sum, l) => sum + l.emisRemaining, 0);
   const totalEstimatedRemainingAmount = loans.reduce((sum, l) => sum + l.monthlyEmi * l.emisRemaining, 0);
-  const totalOriginalSanctioned = loans.reduce((sum, l) => sum + (l.originalAmount ?? 0), 0);
+  const totalOriginalSanctioned = loans.reduce((sum, l) => sum + (l.originalAmount ?? l.outstandingAmount), 0);
   const totalRepaidAmount = Math.max(0, totalOriginalSanctioned - totalLoansOutstanding);
   const overallRepaidPercent = totalOriginalSanctioned > 0 ? (totalRepaidAmount / totalOriginalSanctioned) * 100 : 0;
 
@@ -145,13 +151,13 @@ export default function LoansPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-500">Accelerate payoff:</span>
               {[
                 { label: 'Baseline', val: 0 },
                 { label: '+10% EMI', val: Math.round(totalMonthlyEmi * 0.1) },
-                { label: '+₹5k', val: 5000 },
-                { label: '+₹10k', val: 10000 },
+                { label: `+${currency}5k`, val: 5000 },
+                { label: `+${currency}10k`, val: 10000 },
               ].map((opt) => (
                 <button
                   key={opt.label}
@@ -159,8 +165,8 @@ export default function LoansPage() {
                   onClick={() => setExtraMonthlyPrepayment(opt.val)}
                   className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all ${
                     extraMonthlyPrepayment === opt.val
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                      ? 'bg-amber-600 text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
                   {opt.label}
@@ -279,10 +285,11 @@ export default function LoansPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {loans.map((loan) => {
-            const original = loan.originalAmount ?? 0;
+            const original = loan.originalAmount ?? loan.outstandingAmount;
             const repaidAmount = Math.max(0, original - loan.outstandingAmount);
             const repaidPercent = original > 0 ? (repaidAmount / original) * 100 : 0;
             const estimatedPayable = loan.monthlyEmi * loan.emisRemaining;
+            const isPaying = payingLoanId === loan.id;
 
             return (
               <div
@@ -298,6 +305,7 @@ export default function LoansPage() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        aria-label={`Edit loan ${loan.name}`}
                         onClick={() => {
                           setEditingLoan(loan);
                           setIsModalOpen(true);
@@ -309,6 +317,7 @@ export default function LoansPage() {
                       </button>
                       <button
                         type="button"
+                        aria-label={`Delete loan ${loan.name}`}
                         onClick={() => {
                           if (confirm(`Remove loan "${loan.name}"?`)) {
                             removeLoan(loan.id);
@@ -367,11 +376,19 @@ export default function LoansPage() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => payLoanEmi(loan.id)}
-                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold rounded-lg shadow-sm"
+                      disabled={isPaying}
+                      onClick={async () => {
+                        setPayingLoanId(loan.id);
+                        try {
+                          await payLoanEmi(loan.id);
+                        } finally {
+                          setPayingLoanId(null);
+                        }
+                      }}
+                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold rounded-lg shadow-sm disabled:opacity-50"
                       title="Record that you paid this month's installment"
                     >
-                      Paid EMI
+                      {isPaying ? 'Saving...' : 'Paid EMI'}
                     </button>
                   )}
                 </div>

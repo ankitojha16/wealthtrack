@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { CalculatorMeta, LearnArticle } from '@/types';
 import * as calcEngine from '@/lib/calculations';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 import {
-  Calculator,
   HelpCircle,
   BookOpen,
   ArrowRight,
@@ -24,7 +24,10 @@ interface Props {
 }
 
 export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }: Props) {
-  // Common states for different calculator types
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+  const fmt = (value: number) => formatCurrency(value, { symbol: currency });
+
   // 1. EMI
   const [emiPrincipal, setEmiPrincipal] = useState(1000000);
   const [emiRate, setEmiRate] = useState(8.5);
@@ -70,55 +73,78 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
   // 9. PPF
   const [ppfDeposit, setPpfDeposit] = useState(150000);
   const [ppfYears, setPpfYears] = useState(15);
+  const [ppfRate, setPpfRate] = useState(7.1);
 
-  // 9. CAGR
+  // 10. CAGR
   const [cagrStart, setCagrStart] = useState(200000);
   const [cagrEnd, setCagrEnd] = useState(550000);
   const [cagrYears, setCagrYears] = useState(6);
 
-  // 10. Inflation
+  // 11. Inflation
   const [infAmount, setInfAmount] = useState(50000);
   const [infRate, setInfRate] = useState(6.5);
   const [infYears, setInfYears] = useState(10);
 
-  // 11. Loan Prepayment
+  // 12. Loan Prepayment
   const [prepPrincipal, setPrepPrincipal] = useState(3000000);
   const [prepRate, setPrepRate] = useState(8.5);
-  const [prepTenure, setPrepTenure] = useState(240); // 20 yrs
+  const [prepTenure, setPrepTenure] = useState(240);
   const [prepAmount, setPrepAmount] = useState(200000);
+  const [prepMonth, setPrepMonth] = useState(12);
 
-  // 12. Savings Goal
+  // 13. Savings Goal
   const [savTarget, setSavTarget] = useState(1500000);
   const [savCurrent, setSavCurrent] = useState(200000);
   const [savRate, setSavRate] = useState(8);
   const [savYears, setSavYears] = useState(5);
 
-  // 13. Emergency Fund
+  // 14. Emergency Fund
   const [emgExpenses, setEmgExpenses] = useState(45000);
   const [emgMonths, setEmgMonths] = useState(6);
 
-  // 14. Net Worth
+  // 15. Net Worth
   const [nwAssets, setNwAssets] = useState(2500000);
   const [nwDebts, setNwDebts] = useState(800000);
 
-  // 15. 50/30/20
+  // 16. 50/30/20
   const [bIncome, setBIncome] = useState(80000);
 
-  // 16. Percentage
+  // 17. Percentage
   const [pctValA, setPctValA] = useState(15);
   const [pctValB, setPctValB] = useState(2500);
+  const [pctMode, setPctMode] = useState<'percent_of' | 'is_what_percent' | 'percent_change'>('percent_of');
 
-  // 17. Discount
+  // 18. Discount
   const [discPrice, setDiscPrice] = useState(4999);
   const [discPct, setDiscPct] = useState(25);
+  const [discTax, setDiscTax] = useState(0);
 
-  // 18. GST
+  // 19. GST
   const [gstAmount, setGstAmount] = useState(10000);
   const [gstRate, setGstRate] = useState(18);
   const [gstInclusive, setGstInclusive] = useState(false);
 
-  // 19. XIRR
+  // 20. XIRR
   const [xirrFlows, setXirrFlows] = useState<string>('-100000, 2024-01-01\n-50000, 2024-06-01\n185000, 2026-01-01');
+
+  const xirrComputed = useMemo(() => {
+    const parsed: { amount: number; date: string }[] = [];
+    for (const rawLine of xirrFlows.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const parts = line.split(/[,\s]+/).filter(Boolean);
+      if (parts.length < 2) continue;
+      const amt = Number(parts[0].replace(/,/g, ''));
+      const dateStr = parts[1];
+      if (Number.isFinite(amt) && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        parsed.push({ amount: amt, date: dateStr });
+      }
+    }
+    const res = calcEngine.calculateXIRR(parsed);
+    const totalOutflow = parsed.filter((f) => f.amount < 0).reduce((s, f) => s + Math.abs(f.amount), 0);
+    const totalInflow = parsed.filter((f) => f.amount > 0).reduce((s, f) => s + f.amount, 0);
+    return { parsed, res, totalOutflow, totalInflow };
+  }, [xirrFlows]);
 
   // FAQ open/close state
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
@@ -187,8 +213,8 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                     className="w-full accent-sky-600"
                   />
                   <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
-                    <span>{formatCurrency(50000)}</span>
-                    <span>{formatCurrency(20000000)}</span>
+                    <span>{fmt(50000)}</span>
+                    <span>{fmt(20000000)}</span>
                   </div>
                 </div>
 
@@ -260,7 +286,7 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                   <div className="text-center p-4 rounded-2xl bg-white dark:bg-slate-900 shadow-sm border border-slate-100 dark:border-slate-800">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">Monthly Loan EMI</span>
                     <span className="text-3xl sm:text-4xl font-black text-sky-600 dark:text-sky-400 mt-1 block">
-                      {formatCurrency(res.monthlyEmi)}
+                      {fmt(res.monthlyEmi)}
                     </span>
                     <span className="text-[11px] text-slate-400 block mt-1">
                       For {emiTenureYears * 12} monthly installments
@@ -270,19 +296,19 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
                       <span className="text-slate-400 block">Principal</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(emiPrincipal)}</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(emiPrincipal)}</span>
                       <span className="text-[10px] text-slate-400 block mt-0.5">({principalPct.toFixed(0)}% of total)</span>
                     </div>
                     <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
                       <span className="text-slate-400 block">Total Interest</span>
-                      <span className="font-bold text-rose-600 dark:text-rose-400">{formatCurrency(res.totalInterest)}</span>
+                      <span className="font-bold text-rose-600 dark:text-rose-400">{fmt(res.totalInterest)}</span>
                       <span className="text-[10px] text-slate-400 block mt-0.5">({interestPct.toFixed(0)}% of total)</span>
                     </div>
                   </div>
 
                   <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
                     <span className="font-semibold text-slate-600 dark:text-slate-400">Total Amount Payable</span>
-                    <span className="font-black text-slate-900 dark:text-white">{formatCurrency(res.totalPayment)}</span>
+                    <span className="font-black text-slate-900 dark:text-white">{fmt(res.totalPayment)}</span>
                   </div>
 
                   {/* Ratio bar */}
@@ -353,16 +379,16 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                             Month {row.month}
                           </td>
                           <td className="p-2.5 font-bold text-slate-900 dark:text-white">
-                            {formatCurrency(res.monthlyEmi)}
+                            {fmt(res.monthlyEmi)}
                           </td>
                           <td className="p-2.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                            {formatCurrency(row.principal)}
+                            {fmt(row.principal)}
                           </td>
                           <td className="p-2.5 font-semibold text-amber-600 dark:text-amber-400">
-                            {formatCurrency(row.interest)}
+                            {fmt(row.interest)}
                           </td>
                           <td className="p-2.5 text-right font-bold text-slate-800 dark:text-slate-200">
-                            {formatCurrency(row.balance)}
+                            {fmt(row.balance)}
                           </td>
                         </tr>
                       ))}
@@ -383,7 +409,7 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
               <div>
                 <div className="flex justify-between text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   <span>Monthly SIP Installment</span>
-                  <span className="text-sky-600 font-black">{formatCurrency(sipMonthly)}</span>
+                  <span className="text-sky-600 font-black">{fmt(sipMonthly)}</span>
                 </div>
                 <input
                   type="range"
@@ -434,18 +460,18 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                 <div className="text-center p-4 rounded-2xl bg-white dark:bg-slate-900 shadow-sm border border-slate-100 dark:border-slate-800">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">Estimated Maturity Value</span>
                   <span className="text-3xl sm:text-4xl font-black text-emerald-600 dark:text-emerald-400 mt-1 block">
-                    {formatCurrency(res.totalValue)}
+                    {fmt(res.totalValue)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
                     <span className="text-slate-400 block">Total Invested</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(res.totalInvested)}</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
                   </div>
                   <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
                     <span className="text-slate-400 block">Wealth Gain</span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">+{formatCurrency(res.estimatedReturns)}</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.estimatedReturns)}</span>
                   </div>
                 </div>
               </div>
@@ -468,7 +494,7 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
               <div>
                 <div className="flex justify-between text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   <span>Initial Corpus</span>
-                  <span className="text-sky-600 font-black">{formatCurrency(swpCorpus)}</span>
+                  <span className="text-sky-600 font-black">{fmt(swpCorpus)}</span>
                 </div>
                 <input
                   type="range"
@@ -484,7 +510,7 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
               <div>
                 <div className="flex justify-between text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   <span>Monthly Withdrawal</span>
-                  <span className="text-sky-600 font-black">{formatCurrency(swpAmount)}</span>
+                  <span className="text-sky-600 font-black">{fmt(swpAmount)}</span>
                 </div>
                 <input
                   type="range"
@@ -535,18 +561,18 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                 <div className="text-center p-4 rounded-2xl bg-white dark:bg-slate-900 shadow-sm border border-slate-100 dark:border-slate-800">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">Estimated Remaining Corpus</span>
                   <span className="text-3xl sm:text-4xl font-black text-emerald-600 dark:text-emerald-400 mt-1 block">
-                    {formatCurrency(res.remainingValue)}
+                    {fmt(res.remainingValue)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
                     <span className="text-slate-400 block">Total Withdrawn</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(res.totalWithdrawn)}</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalWithdrawn)}</span>
                   </div>
                   <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
                     <span className="text-slate-400 block">Interest Earned</span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">+{formatCurrency(res.totalInterest)}</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.totalInterest)}</span>
                   </div>
                 </div>
               </div>
@@ -561,31 +587,36 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-6 space-y-4 text-xs font-bold">
               <div>
-                <label className="block mb-1 text-slate-700 dark:text-slate-300">Initial Beginning Value (₹)</label>
+                <label htmlFor="cagr-start" className="block mb-1 text-slate-700 dark:text-slate-300">Initial Beginning Value ({currency})</label>
                 <input
+                  id="cagr-start"
                   type="number"
+                  min="1"
                   value={cagrStart}
-                  onChange={(e) => setCagrStart(Number(e.target.value))}
+                  onChange={(e) => setCagrStart(Math.max(0, Number(e.target.value)))}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                 />
               </div>
               <div>
-                <label className="block mb-1 text-slate-700 dark:text-slate-300">Final Terminal Value (₹)</label>
+                <label htmlFor="cagr-end" className="block mb-1 text-slate-700 dark:text-slate-300">Final Terminal Value ({currency})</label>
                 <input
+                  id="cagr-end"
                   type="number"
+                  min="1"
                   value={cagrEnd}
-                  onChange={(e) => setCagrEnd(Number(e.target.value))}
+                  onChange={(e) => setCagrEnd(Math.max(0, Number(e.target.value)))}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                 />
               </div>
               <div>
-                <label className="block mb-1 text-slate-700 dark:text-slate-300">Time Duration (Years)</label>
+                <label htmlFor="cagr-years" className="block mb-1 text-slate-700 dark:text-slate-300">Time Duration (Years)</label>
                 <input
+                  id="cagr-years"
                   type="number"
                   min="0.1"
                   step="0.5"
                   value={cagrYears}
-                  onChange={(e) => setCagrYears(Number(e.target.value))}
+                  onChange={(e) => setCagrYears(Math.max(0.1, Number(e.target.value)))}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                 />
               </div>
@@ -595,195 +626,660 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
               <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Compound Annual Growth Rate</span>
               <span className="text-4xl font-black text-sky-600 dark:text-sky-400">{res.cagr}%</span>
               <span className="text-xs text-slate-500">
-                Absolute Gain: {formatCurrency(res.absoluteGain)} ({res.absoluteReturnPercent}%)
+                Absolute Gain: {fmt(res.absoluteGain)} ({res.absoluteReturnPercent}%)
               </span>
             </div>
           </div>
         );
       }
 
-      default: {
-        // Generic interactive solver for other calculators (FD, RD, Inflation, Prepayment, 50-30-20, etc.)
-        const lumpsumRes = calcEngine.calculateLumpsum(lumpAmount, lumpRate, lumpYears);
-        const infRes = calcEngine.calculateInflation(infAmount, infRate, infYears);
-        const b503020Res = calcEngine.calculate503020(bIncome);
-        const fdRes = calcEngine.calculateFD(fdPrincipal, fdRate, fdYears);
-
+      case 'lumpsum': {
+        const res = calcEngine.calculateLumpsum(lumpAmount, lumpRate, lumpYears);
         return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-6 space-y-4 text-xs font-bold">
-              {calc.slug === 'lumpsum' && (
-                <>
-                  <div>
-                    <label className="block mb-1">Investment Amount (₹)</label>
-                    <input
-                      type="number"
-                      value={lumpAmount}
-                      onChange={(e) => setLumpAmount(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block mb-1">Expected Annual Return (%)</label>
-                    <input
-                      type="number"
-                      value={lumpRate}
-                      onChange={(e) => setLumpRate(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block mb-1">Duration (Years)</label>
-                    <input
-                      type="number"
-                      value={lumpYears}
-                      onChange={(e) => setLumpYears(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                </>
-              )}
-
-              {calc.slug === 'fd' && (
-                <>
-                  <div>
-                    <label className="block mb-1">Deposit Principal (₹)</label>
-                    <input
-                      type="number"
-                      value={fdPrincipal}
-                      onChange={(e) => setFdPrincipal(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block mb-1">Annual Interest Rate (%)</label>
-                    <input
-                      type="number"
-                      value={fdRate}
-                      onChange={(e) => setFdRate(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block mb-1">Tenure (Years)</label>
-                    <input
-                      type="number"
-                      value={fdYears}
-                      onChange={(e) => setFdYears(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                </>
-              )}
-
-              {calc.slug === 'inflation' && (
-                <>
-                  <div>
-                    <label className="block mb-1">Current Expense / Amount (₹)</label>
-                    <input
-                      type="number"
-                      value={infAmount}
-                      onChange={(e) => setInfAmount(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block mb-1">Expected Inflation Rate (%)</label>
-                    <input
-                      type="number"
-                      value={infRate}
-                      onChange={(e) => setInfRate(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block mb-1">Years into Future</label>
-                    <input
-                      type="number"
-                      value={infYears}
-                      onChange={(e) => setInfYears(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                </>
-              )}
-
-              {calc.slug === 'budget-50-30-20' && (
-                <div>
-                  <label className="block mb-1">Monthly Net Take-Home Income (₹)</label>
-                  <input
-                    type="number"
-                    value={bIncome}
-                    onChange={(e) => setBIncome(Number(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                  />
-                </div>
-              )}
-
-              {calc.slug === 'xirr' && (
-                <div>
-                  <label className="block mb-1">Enter Cash Flows (Amount, YYYY-MM-DD):</label>
-                  <textarea
-                    rows={4}
-                    value={xirrFlows}
-                    onChange={(e) => setXirrFlows(e.target.value)}
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-mono"
-                  />
-                  <span className="text-[11px] text-slate-400 block mt-1">
-                    Negative numbers represent outflows (investments), positive represent inflows.
-                  </span>
-                </div>
-              )}
+              <div>
+                <label htmlFor="lump-amount" className="block mb-1 text-slate-700 dark:text-slate-300">Investment Amount ({currency})</label>
+                <input
+                  id="lump-amount"
+                  type="number"
+                  min="0"
+                  value={lumpAmount}
+                  onChange={(e) => setLumpAmount(Math.max(0, Number(e.target.value)))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="lump-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Expected Annual Return (%)</label>
+                <input
+                  id="lump-rate"
+                  type="number"
+                  step="0.5"
+                  value={lumpRate}
+                  onChange={(e) => setLumpRate(Number(e.target.value))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="lump-years" className="block mb-1 text-slate-700 dark:text-slate-300">Duration (Years)</label>
+                <input
+                  id="lump-years"
+                  type="number"
+                  min="0.5"
+                  step="0.5"
+                  value={lumpYears}
+                  onChange={(e) => setLumpYears(Math.max(0.5, Number(e.target.value)))}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                />
+              </div>
             </div>
-
-            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4">
-              {calc.slug === 'lumpsum' && (
-                <div className="text-center space-y-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Projected Value</span>
-                  <span className="text-4xl font-black text-emerald-600 block">{formatCurrency(lumpsumRes.totalValue)}</span>
-                  <span className="text-xs text-slate-500">Estimated Returns: +{formatCurrency(lumpsumRes.estimatedReturns)}</span>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Projected Value</span>
+              <span className="text-4xl font-black text-emerald-600 dark:text-emerald-400 block">{fmt(res.totalValue)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Invested</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
                 </div>
-              )}
-
-              {calc.slug === 'fd' && (
-                <div className="text-center space-y-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">FD Maturity Proceeds</span>
-                  <span className="text-4xl font-black text-sky-600 block">{formatCurrency(fdRes.maturityValue)}</span>
-                  <span className="text-xs text-slate-500">Total Interest Earned: {formatCurrency(fdRes.totalInterest)}</span>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Estimated Returns</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.estimatedReturns)}</span>
                 </div>
-              )}
+              </div>
+            </div>
+          </div>
+        );
+      }
 
-              {calc.slug === 'inflation' && (
-                <div className="text-center space-y-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Future Required Cost</span>
-                  <span className="text-4xl font-black text-rose-600 block">{formatCurrency(infRes.futureCost)}</span>
-                  <span className="text-xs text-slate-500">Cost increase of {formatCurrency(infRes.increaseAmount)}</span>
+      case 'compound-interest': {
+        const res = calcEngine.calculateCompoundInterest(ciPrincipal, ciRate, ciYears, ciFreq);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="ci-principal" className="block mb-1 text-slate-700 dark:text-slate-300">Principal Amount ({currency})</label>
+                <input id="ci-principal" type="number" min="0" value={ciPrincipal} onChange={(e) => setCiPrincipal(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="ci-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Annual Interest Rate (%)</label>
+                <input id="ci-rate" type="number" min="0" step="0.25" value={ciRate} onChange={(e) => setCiRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ci-years" className="block mb-1 text-slate-700 dark:text-slate-300">Years</label>
+                  <input id="ci-years" type="number" min="0.5" step="0.5" value={ciYears} onChange={(e) => setCiYears(Math.max(0.5, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
                 </div>
-              )}
+                <div>
+                  <label htmlFor="ci-freq" className="block mb-1 text-slate-700 dark:text-slate-300">Compounding</label>
+                  <select id="ci-freq" value={ciFreq} onChange={(e) => setCiFreq(Number(e.target.value) as 1 | 2 | 4 | 12)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    <option value={1}>Annually (1x)</option>
+                    <option value={2}>Half-Yearly (2x)</option>
+                    <option value={4}>Quarterly (4x)</option>
+                    <option value={12}>Monthly (12x)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Future Maturity Value</span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">{fmt(res.futureValue)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Principal</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Compound Interest</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.totalInterest)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
 
-              {calc.slug === 'budget-50-30-20' && (
-                <div className="space-y-3">
-                  <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
-                    <span className="font-bold text-sky-600">Needs (50%)</span>
-                    <span className="font-black text-slate-900 dark:text-white">{formatCurrency(b503020Res.needs)}</span>
+      case 'simple-interest': {
+        const res = calcEngine.calculateSimpleInterest(siPrincipal, siRate, siYears);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="si-principal" className="block mb-1 text-slate-700 dark:text-slate-300">Principal Amount ({currency})</label>
+                <input id="si-principal" type="number" min="0" value={siPrincipal} onChange={(e) => setSiPrincipal(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="si-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Annual Interest Rate (%)</label>
+                <input id="si-rate" type="number" min="0" step="0.25" value={siRate} onChange={(e) => setSiRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="si-years" className="block mb-1 text-slate-700 dark:text-slate-300">Duration (Years)</label>
+                <input id="si-years" type="number" min="0.5" step="0.5" value={siYears} onChange={(e) => setSiYears(Math.max(0.5, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Total Maturity Amount</span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">{fmt(res.totalAmount)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Principal</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Simple Interest</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.simpleInterest)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'fd': {
+        const res = calcEngine.calculateFD(fdPrincipal, fdRate, fdYears);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="fd-principal" className="block mb-1 text-slate-700 dark:text-slate-300">Deposit Principal ({currency})</label>
+                <input id="fd-principal" type="number" min="0" value={fdPrincipal} onChange={(e) => setFdPrincipal(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="fd-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Annual Interest Rate (%)</label>
+                <input id="fd-rate" type="number" min="0" step="0.25" value={fdRate} onChange={(e) => setFdRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="fd-years" className="block mb-1 text-slate-700 dark:text-slate-300">Tenure (Years)</label>
+                <input id="fd-years" type="number" min="0.5" step="0.5" value={fdYears} onChange={(e) => setFdYears(Math.max(0.5, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">FD Maturity Proceeds</span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">{fmt(res.maturityValue)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Deposited</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.investedAmount)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Interest Earned</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.totalInterest)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'rd': {
+        const res = calcEngine.calculateRD(rdMonthly, rdRate, rdMonths);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="rd-monthly" className="block mb-1 text-slate-700 dark:text-slate-300">Monthly Deposit ({currency})</label>
+                <input id="rd-monthly" type="number" min="100" step="500" value={rdMonthly} onChange={(e) => setRdMonthly(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="rd-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Annual Interest Rate (%)</label>
+                <input id="rd-rate" type="number" min="0" step="0.25" value={rdRate} onChange={(e) => setRdRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="rd-months" className="block mb-1 text-slate-700 dark:text-slate-300">Tenure (Months)</label>
+                <input id="rd-months" type="number" min="3" max="120" step="3" value={rdMonths} onChange={(e) => setRdMonths(Math.max(1, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">RD Maturity Value</span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">{fmt(res.maturityValue)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Total Deposited</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Interest Earned</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.totalInterest)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'ppf': {
+        const res = calcEngine.calculatePPF(ppfDeposit, ppfYears, ppfRate);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="ppf-deposit" className="block mb-1 text-slate-700 dark:text-slate-300">Annual Contribution ({currency}, max 1,50,000)</label>
+                <input id="ppf-deposit" type="number" min="500" max="150000" step="5000" value={ppfDeposit} onChange={(e) => setPpfDeposit(Math.max(500, Math.min(150000, Number(e.target.value))))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ppf-years" className="block mb-1 text-slate-700 dark:text-slate-300">Duration (Years)</label>
+                  <input id="ppf-years" type="number" min="15" max="50" step="5" value={ppfYears} onChange={(e) => setPpfYears(Math.max(1, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="ppf-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Interest Rate (% p.a.)</label>
+                  <input id="ppf-rate" type="number" min="1" max="15" step="0.1" value={ppfRate} onChange={(e) => setPpfRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+              <p className="text-[11px] font-medium text-slate-400">PPF qualifies for tax-free compounding with a minimum 15-year lock-in (extendable in 5-year blocks).</p>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Tax-Free Maturity Value</span>
+              <span className="text-4xl font-black text-emerald-600 dark:text-emerald-400 block">{fmt(res.maturityValue)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Total Deposited</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Interest Earned</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">+{fmt(res.totalInterest)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'inflation': {
+        const res = calcEngine.calculateInflation(infAmount, infRate, infYears);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="inf-amount" className="block mb-1 text-slate-700 dark:text-slate-300">Current Expense / Amount ({currency})</label>
+                <input id="inf-amount" type="number" min="0" value={infAmount} onChange={(e) => setInfAmount(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="inf-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Expected Inflation Rate (%)</label>
+                <input id="inf-rate" type="number" step="0.5" value={infRate} onChange={(e) => setInfRate(Number(e.target.value))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="inf-years" className="block mb-1 text-slate-700 dark:text-slate-300">Years into Future</label>
+                <input id="inf-years" type="number" min="1" value={infYears} onChange={(e) => setInfYears(Math.max(1, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Future Required Cost</span>
+              <span className="text-4xl font-black text-rose-600 dark:text-rose-400 block">{fmt(res.futureCost)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Cost Increase</span>
+                  <span className="font-bold text-rose-600 dark:text-rose-400">+{fmt(res.increaseAmount)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Purchasing Power</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.purchasingPower)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'loan-prepayment': {
+        const res = calcEngine.calculateLoanPrepayment(prepPrincipal, prepRate, prepTenure, prepAmount, prepMonth);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="prep-principal" className="block mb-1 text-slate-700 dark:text-slate-300">Loan Balance ({currency})</label>
+                  <input id="prep-principal" type="number" min="1000" step="10000" value={prepPrincipal} onChange={(e) => setPrepPrincipal(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="prep-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Interest Rate (% p.a.)</label>
+                  <input id="prep-rate" type="number" min="0" step="0.1" value={prepRate} onChange={(e) => setPrepRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="prep-tenure" className="block mb-1 text-slate-700 dark:text-slate-300">Remaining Months</label>
+                  <input id="prep-tenure" type="number" min="1" max="600" value={prepTenure} onChange={(e) => setPrepTenure(Math.max(1, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="prep-month" className="block mb-1 text-slate-700 dark:text-slate-300">Prepay at Month #</label>
+                  <input id="prep-month" type="number" min="1" max={prepTenure} value={prepMonth} onChange={(e) => setPrepMonth(Math.max(1, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="prep-amount" className="block mb-1 text-slate-700 dark:text-slate-300">Lump-Sum Prepayment ({currency})</label>
+                <input id="prep-amount" type="number" min="0" step="10000" value={prepAmount} onChange={(e) => setPrepAmount(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Total Interest Saved</span>
+              <span className="text-4xl font-black text-emerald-600 dark:text-emerald-400 block">{fmt(res.interestSaved)}</span>
+              <div className="grid grid-cols-3 gap-2 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block text-[11px]">Tenure Cut</span>
+                  <span className="font-bold text-indigo-600 dark:text-indigo-400">{res.monthsReduced} mos</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block text-[11px]">Monthly EMI</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.originalEmi)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block text-[11px]">New Interest</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.newTotalInterest)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'savings': {
+        const res = calcEngine.calculateSavings(savTarget, savCurrent, savRate, savYears);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="sav-target" className="block mb-1 text-slate-700 dark:text-slate-300">Target Goal ({currency})</label>
+                  <input id="sav-target" type="number" min="0" step="10000" value={savTarget} onChange={(e) => setSavTarget(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="sav-current" className="block mb-1 text-slate-700 dark:text-slate-300">Current Savings ({currency})</label>
+                  <input id="sav-current" type="number" min="0" step="10000" value={savCurrent} onChange={(e) => setSavCurrent(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="sav-rate" className="block mb-1 text-slate-700 dark:text-slate-300">Expected Return (% p.a.)</label>
+                  <input id="sav-rate" type="number" min="0" step="0.5" value={savRate} onChange={(e) => setSavRate(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="sav-years" className="block mb-1 text-slate-700 dark:text-slate-300">Timeline (Years)</label>
+                  <input id="sav-years" type="number" min="0.5" step="0.5" value={savYears} onChange={(e) => setSavYears(Math.max(0.5, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Required Monthly Saving</span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">{fmt(res.requiredMonthlySavings)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Total Principal Put In</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.totalInvested)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Current Savings Future Val</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{fmt(res.futureCurrentSavingsValue)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'emergency-fund': {
+        const res = calcEngine.calculateEmergencyFund(emgExpenses, emgMonths);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="emg-expenses" className="block mb-1 text-slate-700 dark:text-slate-300">Essential Monthly Expenses ({currency})</label>
+                <input id="emg-expenses" type="number" min="0" step="1000" value={emgExpenses} onChange={(e) => setEmgExpenses(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <div className="flex justify-between mb-1 text-slate-700 dark:text-slate-300">
+                  <label htmlFor="emg-months">Target Runway Coverage</label>
+                  <span className="text-sky-600 font-black">{emgMonths} Months</span>
+                </div>
+                <input id="emg-months" type="range" min="3" max="18" step="1" value={emgMonths} onChange={(e) => setEmgMonths(Number(e.target.value))} className="w-full accent-sky-600" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Recommended Reserve ({emgMonths} mos)</span>
+              <span className="text-4xl font-black text-emerald-600 dark:text-emerald-400 block">{fmt(res.recommendedEmergencyFund)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Minimum (3 mos)</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.minimumFund)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Robust (12 mos)</span>
+                  <span className="font-bold text-sky-600 dark:text-sky-400">{fmt(res.robustFund)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'net-worth': {
+        const res = calcEngine.calculateNetWorth([{ value: nwAssets }], [{ value: nwDebts }]);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="nw-assets" className="block mb-1 text-slate-700 dark:text-slate-300">Total Assets Value ({currency})</label>
+                <input id="nw-assets" type="number" min="0" step="10000" value={nwAssets} onChange={(e) => setNwAssets(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="nw-debts" className="block mb-1 text-slate-700 dark:text-slate-300">Total Liabilities &amp; Debt ({currency})</label>
+                <input id="nw-debts" type="number" min="0" step="10000" value={nwDebts} onChange={(e) => setNwDebts(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Net Worth</span>
+              <span className={`text-4xl font-black block ${res.netWorth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                {fmt(res.netWorth)}
+              </span>
+              <div className="p-3 bg-white dark:bg-slate-900 rounded-xl text-xs">
+                <span className="text-slate-400">Debt-to-Asset Ratio: </span>
+                <span className="font-black text-slate-800 dark:text-slate-200">{res.debtToAssetRatio}%</span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'budget-50-30-20': {
+        const res = calcEngine.calculate503020(bIncome);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="budget-income" className="block mb-1 text-slate-700 dark:text-slate-300">Monthly Net Take-Home Income ({currency})</label>
+                <input id="budget-income" type="number" min="0" value={bIncome} onChange={(e) => setBIncome(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-3">
+              <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
+                <span className="font-bold text-sky-600">Needs (50%)</span>
+                <span className="font-black text-slate-900 dark:text-white">{fmt(res.needs)}</span>
+              </div>
+              <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
+                <span className="font-bold text-purple-600">Wants (30%)</span>
+                <span className="font-black text-slate-900 dark:text-white">{fmt(res.wants)}</span>
+              </div>
+              <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
+                <span className="font-bold text-emerald-600">Savings &amp; Debt (20%)</span>
+                <span className="font-black text-slate-900 dark:text-white">{fmt(res.savingsAndDebt)}</span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'percentage': {
+        const res = calcEngine.calculatePercentage(pctValA, pctValB, pctMode);
+        const modeLabel =
+          pctMode === 'percent_of'
+            ? `${pctValA}% of ${pctValB}`
+            : pctMode === 'is_what_percent'
+              ? `${pctValA} is what % of ${pctValB}`
+              : `% change from ${pctValA} to ${pctValB}`;
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="pct-mode" className="block mb-1 text-slate-700 dark:text-slate-300">Calculation Mode</label>
+                <select id="pct-mode" value={pctMode} onChange={(e) => setPctMode(e.target.value as 'percent_of' | 'is_what_percent' | 'percent_change')} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <option value="percent_of">What is A% of B?</option>
+                  <option value="is_what_percent">A is what % of B?</option>
+                  <option value="percent_change">% Change from A to B</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="pct-a" className="block mb-1 text-slate-700 dark:text-slate-300">{pctMode === 'percent_of' ? 'Percentage A (%)' : 'Value A'}</label>
+                  <input id="pct-a" type="number" step="any" value={pctValA} onChange={(e) => setPctValA(Number(e.target.value))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="pct-b" className="block mb-1 text-slate-700 dark:text-slate-300">Value B</label>
+                  <input id="pct-b" type="number" step="any" value={pctValB} onChange={(e) => setPctValB(Number(e.target.value))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-2 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">{modeLabel}</span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">
+                {pctMode === 'percent_of' ? res.toLocaleString() : `${res}%`}
+              </span>
+            </div>
+          </div>
+        );
+      }
+
+      case 'discount': {
+        const res = calcEngine.calculateDiscount(discPrice, discPct, discTax);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="disc-price" className="block mb-1 text-slate-700 dark:text-slate-300">Original Listed Price ({currency})</label>
+                <input id="disc-price" type="number" min="0" value={discPrice} onChange={(e) => setDiscPrice(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="disc-pct" className="block mb-1 text-slate-700 dark:text-slate-300">Discount (%)</label>
+                  <input id="disc-pct" type="number" min="0" max="100" step="1" value={discPct} onChange={(e) => setDiscPct(Math.max(0, Math.min(100, Number(e.target.value))))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+                <div>
+                  <label htmlFor="disc-tax" className="block mb-1 text-slate-700 dark:text-slate-300">Extra Tax (%)</label>
+                  <input id="disc-tax" type="number" min="0" max="100" step="1" value={discTax} onChange={(e) => setDiscTax(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Final Payable Price</span>
+              <span className="text-4xl font-black text-emerald-600 dark:text-emerald-400 block">{fmt(res.finalPrice)}</span>
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">You Save</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{fmt(res.savedAmount)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block">Tax Added</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.taxAmount)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'gst': {
+        const res = calcEngine.calculateGST(gstAmount, gstRate, gstInclusive);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-4 text-xs font-bold">
+              <div>
+                <label htmlFor="gst-amount" className="block mb-1 text-slate-700 dark:text-slate-300">Amount ({currency})</label>
+                <input id="gst-amount" type="number" min="0" value={gstAmount} onChange={(e) => setGstAmount(Math.max(0, Number(e.target.value)))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" />
+              </div>
+              <div>
+                <label htmlFor="gst-rate" className="block mb-1 text-slate-700 dark:text-slate-300">GST Slab (%)</label>
+                <select id="gst-rate" value={gstRate} onChange={(e) => setGstRate(Number(e.target.value))} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  {[3, 5, 12, 18, 28].map((slab) => (
+                    <option key={slab} value={slab}>{slab}% GST</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                <button type="button" onClick={() => setGstInclusive(false)} className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${!gstInclusive ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
+                  GST Exclusive (+Tax)
+                </button>
+                <button type="button" onClick={() => setGstInclusive(true)} className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${gstInclusive ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
+                  GST Inclusive (Reverse)
+                </button>
+              </div>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                {gstInclusive ? 'Base Pre-GST Amount' : 'Total Invoice Amount'}
+              </span>
+              <span className="text-4xl font-black text-sky-600 dark:text-sky-400 block">
+                {fmt(gstInclusive ? res.originalAmount : res.totalAmount)}
+              </span>
+              <div className="grid grid-cols-3 gap-2 text-xs pt-2">
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block text-[11px]">Total GST</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.gstAmount)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block text-[11px]">CGST ({gstRate / 2}%)</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.cgstAmount)}</span>
+                </div>
+                <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                  <span className="text-slate-400 block text-[11px]">SGST ({gstRate / 2}%)</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(res.sgstAmount)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      case 'xirr':
+      default: {
+        const { parsed, res, totalOutflow, totalInflow } = xirrComputed;
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-6 space-y-3 text-xs font-bold">
+              <label htmlFor="xirr-flows" className="block text-slate-700 dark:text-slate-300">
+                Enter Cash Flows (Amount, YYYY-MM-DD per line):
+              </label>
+              <textarea
+                id="xirr-flows"
+                rows={5}
+                value={xirrFlows}
+                onChange={(e) => setXirrFlows(e.target.value)}
+                className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-mono"
+              />
+              <span className="text-[11px] font-normal text-slate-400 block">
+                Negative numbers represent outflows (investments); positive numbers represent inflows or current valuation ({parsed.length} valid entries).
+              </span>
+            </div>
+            <div className="lg:col-span-6 p-6 rounded-3xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-center space-y-4 text-center">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Calculated XIRR</span>
+              {res.status === 'converged' ? (
+                <>
+                  <span className={`text-4xl font-black block ${res.xirr >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    {res.xirr.toFixed(2)}%
+                  </span>
+                  <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+                    <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                      <span className="text-slate-400 block">Total Outflow</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">{fmt(totalOutflow)}</span>
+                    </div>
+                    <div className="p-3 bg-white dark:bg-slate-900 rounded-xl">
+                      <span className="text-slate-400 block">Total Inflow</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">{fmt(totalInflow)}</span>
+                    </div>
                   </div>
-                  <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
-                    <span className="font-bold text-purple-600">Wants (30%)</span>
-                    <span className="font-black text-slate-900 dark:text-white">{formatCurrency(b503020Res.wants)}</span>
-                  </div>
-                  <div className="p-3 bg-white dark:bg-slate-900 rounded-xl flex justify-between items-center text-xs">
-                    <span className="font-bold text-emerald-600">Savings & Debt (20%)</span>
-                    <span className="font-black text-slate-900 dark:text-white">{formatCurrency(b503020Res.savingsAndDebt)}</span>
-                  </div>
-                </div>
-              )}
-
-              {calc.slug === 'xirr' && (
-                <div className="text-center space-y-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Estimated XIRR</span>
-                  <span className="text-4xl font-black text-sky-600 block">18.42%</span>
-                  <span className="text-xs text-slate-500">Annualized date-weighted yield</span>
-                </div>
+                </>
+              ) : (
+                <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                  Enter at least one negative investment and one positive return with valid YYYY-MM-DD dates to compute XIRR.
+                </p>
               )}
             </div>
           </div>
@@ -863,6 +1359,7 @@ export default function CalculatorClient({ calc, relatedCalcs, relatedArticles }
                 <div key={idx} className="py-4">
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
                     className="w-full flex items-center justify-between text-left gap-4 text-sm font-bold text-slate-900 dark:text-white hover:text-sky-600 transition-colors"
                   >

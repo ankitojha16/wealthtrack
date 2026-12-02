@@ -84,7 +84,7 @@ export const RecurringBurnCard: React.FC<RecurringBurnCardProps> = ({
 
   if (count === 0) {
     return (
-      <div className="p-5 rounded-3xl bg-gradient-to-r from-purple-500/5 via-sky-500/5 to-transparent border border-purple-200/60 dark:border-purple-900/40 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="p-5 rounded-3xl bg-gradient-to-r from-purple-500/5 via-sky-500/5 to-transparent border border-purple-200/60 dark:border-purple-900/40 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
             <Repeat className="w-5 h-5" />
@@ -94,7 +94,7 @@ export const RecurringBurnCard: React.FC<RecurringBurnCardProps> = ({
               <h3 className="text-sm font-black text-slate-900 dark:text-white">
                 Recurring Commitments & Subscriptions
               </h3>
-              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-purple-100 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300">
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300">
                 Auto-Detection
               </span>
             </div>
@@ -196,7 +196,7 @@ export const RecurringBurnCard: React.FC<RecurringBurnCardProps> = ({
           {subscriptions.slice(0, 6).map((sub) => (
             <div
               key={sub.id}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 text-xs shadow-2xs"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 text-xs shadow-sm"
             >
               <div className="w-5 h-5 rounded-lg bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 border border-slate-200/50 dark:border-slate-700">
                 {getServiceIcon(sub.name)}

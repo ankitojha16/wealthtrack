@@ -18,7 +18,7 @@ function toUserFriendlyAuthError(error: { message?: string; name?: string; statu
     return 'Invalid email or password. Please check your credentials and try again.';
   }
 
-  if (message.includes('email not confirmed') || message.includes('user not confirmed') || error?.code === 'email_not_confirmed' || error?.code === 'user_not_found') {
+  if (message.includes('email not confirmed') || message.includes('user not confirmed') || error?.code === 'email_not_confirmed') {
     return 'Your email is not confirmed yet. Check your inbox for the confirmation link or request a new one.';
   }
 
@@ -34,8 +34,8 @@ function toUserFriendlyAuthError(error: { message?: string; name?: string; statu
     return 'New signups are temporarily disabled. Please try again later.';
   }
 
-  if (action === 'reset' && (message.includes('user not found') || message.includes('no user found'))) {
-    return 'No account is associated with that email address.';
+  if (action === 'reset') {
+    return 'Unable to process password reset right now. Please try again later.';
   }
 
   if (message.includes('password') && (message.includes('weak') || message.includes('validation'))) {
@@ -75,9 +75,10 @@ export async function signOut(): Promise<void> {
 
 export async function resetPasswordForEmail(email: string): Promise<void> {
   if (!supabase) throw new Error('Supabase is not configured.');
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${window.location.origin}/settings`,
-  });
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const { error } = await supabase.auth.resetPasswordForEmail(email, origin ? {
+    redirectTo: `${origin}/settings`,
+  } : undefined);
   if (error) {
     throw new Error(toUserFriendlyAuthError(error, 'reset'));
   }
@@ -90,19 +91,31 @@ export type FetchResult<T> = {
 
 export async function listRecords<T>(table: string, userId: string): Promise<T[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase
-    .from(table)
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
 
-  if (error) {
-    const errorMsg = `[supabase:${table}] query failed: ${error.message}`;
-    console.error(errorMsg, error);
-    throw new Error(errorMsg);
+  const pageSize = 1000;
+  const rows: any[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from(table)
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      const errorMsg = `[supabase:${table}] query failed: ${error.message}`;
+      console.error(errorMsg, error);
+      throw new Error(errorMsg);
+    }
+
+    const batch = (data ?? []) as any[];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
   }
 
-  const rows = (data ?? []) as any[];
   if (table === 'snapshots') {
     return rows.map((r) => ({
       ...r,
@@ -152,6 +165,38 @@ export async function upsertRecord<T extends { id?: string; user_id?: string | n
   }
 
   return result as T;
+}
+
+export async function upsertRecords<T extends { id?: string; user_id?: string | null; key?: string; category?: string; monthYear?: string }>(
+  table: string,
+  rows: T[],
+  userId: string
+): Promise<T[]> {
+  if (!rows.length) return [];
+  const payloads = rows.map((row) => prepareRecordPayload(table, row, userId));
+
+  if (!supabase) return payloads as T[];
+
+  const conflictTarget = getUpsertConflictTarget(table);
+  const { data, error } = await supabase
+    .from(table)
+    .upsert(payloads, { onConflict: conflictTarget })
+    .select();
+
+  if (error) {
+    const message = `[supabase:${table}] batch upsert failed: ${error.message}`;
+    console.error(message, { table, count: payloads.length, error });
+    throw new Error(error.message);
+  }
+
+  const results = (data ?? payloads) as any[];
+  if (table === 'snapshots') {
+    return results.map((r) => ({
+      ...r,
+      netWorth: r.netWorth ?? r.net_worth ?? 0,
+    })) as T[];
+  }
+  return results as T[];
 }
 
 export async function deleteRecord(table: string, id: string, userId: string): Promise<void> {

@@ -68,7 +68,7 @@ export const OverviewCards: React.FC = React.memo(function OverviewCards() {
             <span className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
               Net Worth
             </span>
-            <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300">
               Debt {debtRatio.toFixed(0)}%
             </span>
           </div>
@@ -97,7 +97,7 @@ export const OverviewCards: React.FC = React.memo(function OverviewCards() {
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Monthly Savings
             </span>
-            <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">
               {savingsRate > 0 ? `${savingsRate.toFixed(0)}% Saved` : '0% Saved'}
             </span>
           </div>

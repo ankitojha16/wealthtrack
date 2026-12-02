@@ -3,7 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { Transaction } from '@/types';
 import { useFinance } from '@/lib/context/FinanceContext';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency, formatPercent, parseDateSafe } from '@/lib/formatters';
+import { SUBSCRIPTION_KEYWORD_REGEX } from '@/lib/calculations';
 import { Modal } from '@/components/common/Modal';
 import { DEFAULT_EXPENSE_CATEGORIES } from '@/lib/data/categories';
 import {
@@ -41,20 +42,24 @@ export const SubscriptionsManager: React.FC<SubscriptionsManagerProps> = ({
 
   // Filter or detect recurring transactions
   const subscriptionList = useMemo(() => {
-    // Map by lowercase description to find distinct recurring series
+    // Map by lowercase description (falling back to category) to find distinct recurring series
     const seriesMap = new Map<string, { latestTx: Transaction; count: number }>();
 
     transactions
       .filter((t) => t.type === 'expense')
       .forEach((t) => {
-        const descLower = (t.description || t.category).toLowerCase().trim();
+        const descLower = (t.description || '').toLowerCase().trim();
+        const catLower = t.category.toLowerCase().trim();
+        const label = descLower || catLower;
         const isExplicit = Boolean(t.isRecurring);
-        const hasKeyword = /netflix|spotify|prime|youtube|hotstar|gym|wifi|broadband|rent|electricity|water|gas|insurance|icloud|google|adobe|patreon|sip|duolingo|aws|chatgpt|openai|hulu|disney|apple/i.test(descLower);
+        const hasKeyword = SUBSCRIPTION_KEYWORD_REGEX.test(label);
 
         if (isExplicit || hasKeyword) {
-          const key = descLower;
+          const key = descLower || `cat:${catLower}`;
           const existing = seriesMap.get(key);
-          if (!existing || new Date(t.date).getTime() > new Date(existing.latestTx.date).getTime()) {
+          const tTime = parseDateSafe(t.date).getTime();
+          const eTime = existing ? parseDateSafe(existing.latestTx.date).getTime() : 0;
+          if (!existing || tTime > eTime) {
             seriesMap.set(key, { latestTx: t, count: (existing?.count || 0) + 1 });
           } else {
             existing.count += 1;
@@ -62,7 +67,7 @@ export const SubscriptionsManager: React.FC<SubscriptionsManagerProps> = ({
         }
       });
 
-    return Array.from(seriesMap.values()).map(({ latestTx, count }) => latestTx);
+    return Array.from(seriesMap.values()).map(({ latestTx }) => latestTx);
   }, [transactions]);
 
   const totalMonthlyBurn = subscriptionList.reduce((sum, s) => sum + s.amount, 0);
@@ -130,7 +135,7 @@ export const SubscriptionsManager: React.FC<SubscriptionsManagerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-all shadow-xs"
+            className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-all shadow-sm"
           >
             Done
           </button>
@@ -176,7 +181,7 @@ export const SubscriptionsManager: React.FC<SubscriptionsManagerProps> = ({
             <button
               type="button"
               onClick={() => setIsAddOpen(true)}
-              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-all w-fit"
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition-all w-fit"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Recurring Bill</span>
@@ -256,7 +261,7 @@ export const SubscriptionsManager: React.FC<SubscriptionsManagerProps> = ({
             <div className="flex justify-end pt-1">
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-xs transition-all"
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition-all"
               >
                 Save Subscription
               </button>

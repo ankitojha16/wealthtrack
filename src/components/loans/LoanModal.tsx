@@ -5,6 +5,7 @@ import { Modal } from '@/components/common/Modal';
 import { Loan, LoanType } from '@/types';
 import { LOAN_TYPES } from '@/lib/data/categories';
 import { formatCurrency } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 
 interface LoanModalProps {
   isOpen: boolean;
@@ -19,6 +20,9 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   onSave,
   initialData,
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [name, setName] = useState('');
   const [type, setType] = useState<LoanType>('Personal Loan');
   const [outstandingAmount, setOutstandingAmount] = useState('');
@@ -196,7 +200,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Monthly EMI (₹) <span className="text-rose-500">*</span>
+              Monthly EMI ({currency}) <span className="text-rose-500">*</span>
             </label>
             <input
               type="number"
@@ -232,7 +236,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-xs">
             <div>
               <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Remaining Amount</span>
-              <span className="font-bold text-rose-600 dark:text-rose-400">{formatCurrency(displayedRemaining)}</span>
+              <span className="font-bold text-rose-600 dark:text-rose-400">{formatCurrency(displayedRemaining, { symbol: currency })}</span>
             </div>
             <div className="text-right">
               <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Approx. Payoff</span>
@@ -246,7 +250,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
         {/* Outstanding Balance */}
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-            Outstanding Balance (₹) <span className="font-normal text-slate-400">optional</span>
+            Outstanding Balance ({currency}) <span className="font-normal text-slate-400">optional</span>
           </label>
           <input
             type="number"

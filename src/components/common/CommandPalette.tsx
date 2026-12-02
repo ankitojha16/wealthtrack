@@ -50,12 +50,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+
+    setQuery('');
+    setSelectedIndex(0);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 50);
+
+    return () => {
+      clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleGlobalKey);
+    };
+  }, [isOpen, onClose]);
 
   const items = [
     // Navigation
@@ -73,7 +89,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // Calculators
     { id: 'calc-sip', category: 'Calculators', title: 'SIP Calculator', subtitle: 'Compute future wealth from monthly mutual fund SIPs', icon: Calculator, action: () => router.push('/calculators/sip') },
     { id: 'calc-emi', category: 'Calculators', title: 'Loan EMI Calculator', subtitle: 'Calculate monthly installment and amortization table', icon: Calculator, action: () => router.push('/calculators/emi') },
-    { id: 'calc-loan', category: 'Calculators', title: 'Dedicated Loan & Prepayment Calculator', subtitle: 'Presets for Home/Auto/Personal loans with prepayment savings', icon: CreditCard, action: () => router.push('/calculators/loan') },
+    { id: 'calc-loan', category: 'Calculators', title: 'Loan Prepayment Calculator', subtitle: 'Simulate prepayment savings and tenure reduction', icon: CreditCard, action: () => router.push('/calculators/loan-prepayment') },
     { id: 'calc-ppf', category: 'Calculators', title: 'PPF Calculator', subtitle: '15-year public provident fund compounding projection', icon: Calculator, action: () => router.push('/calculators/ppf') },
     { id: 'calc-cagr', category: 'Calculators', title: 'CAGR Calculator', subtitle: 'Compound Annual Growth Rate for investments', icon: Calculator, action: () => router.push('/calculators/cagr') },
     { id: 'calc-swp', category: 'Calculators', title: 'SWP Calculator', subtitle: 'Systematic Withdrawal Plan for monthly cashflow', icon: Calculator, action: () => router.push('/calculators/swp') },
@@ -215,10 +231,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % Math.max(1, filtered.length));
+      if (filtered.length === 0) return;
+      setSelectedIndex((prev) => (prev + 1) % filtered.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + filtered.length) % Math.max(1, filtered.length));
+      if (filtered.length === 0) return;
+      setSelectedIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (filtered[selectedIndex]) {
@@ -239,6 +257,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
         className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
@@ -249,6 +270,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <input
             ref={inputRef}
             type="text"
+            aria-label="Search commands, pages, and calculators"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -260,6 +282,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {query && (
             <button
               type="button"
+              aria-label="Clear search query"
               onClick={() => setQuery('')}
               className="p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
             >
@@ -309,7 +332,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <div className="truncate">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold truncate">{item.title}</span>
-                        <span className="text-[9px] uppercase px-1.5 py-0.2 rounded font-black tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-500">
+                        <span className="text-[9px] uppercase px-1.5 py-0.5 rounded font-black tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-500">
                           {item.category}
                         </span>
                       </div>

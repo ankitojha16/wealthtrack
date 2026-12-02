@@ -529,7 +529,7 @@ export function AuthScreen() {
                     <span className="text-xs font-black text-sky-900 dark:text-sky-200">
                       Explore Demo with Sample Portfolio
                     </span>
-                    <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-sky-600 text-white tracking-wider">
+                    <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-sky-600 text-white tracking-wider">
                       Popular
                     </span>
                   </div>

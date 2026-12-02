@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isRateLimited } from '@/lib/auth/serverRateLimit';
-import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { supabase } from '@/lib/supabase/client';
 
 export async function POST(request: NextRequest) {
   let body: { email?: string };
@@ -25,27 +25,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Too many recovery attempts. Try again in 15 minutes.' }, { status: 429 });
   }
 
-  const admin = createSupabaseAdminClient();
-  if (!admin) {
-    return NextResponse.json({ error: 'Supabase server admin is not configured.' }, { status: 503 });
+  if (!supabase) {
+    return NextResponse.json({ error: 'Supabase Auth is not configured.' }, { status: 503 });
   }
 
-  // Priority 1: Verified email-based password recovery.
-  // Generate a legitimate recovery link or trigger reset email via Supabase Auth
   try {
-    const { error } = await admin.auth.admin.generateLink({
-      type: 'recovery',
-      email,
-      options: {
-        redirectTo: `${request.nextUrl.origin}/settings`,
-      },
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${request.nextUrl.origin}/settings`,
     });
 
     if (error) {
-      console.warn('[auth] Recovery link generation note:', error.message);
+      console.warn('[auth] Password reset dispatch note:', error.message);
     }
-  } catch (err: any) {
-    console.error('[auth] Password recovery error:', err?.message);
+  } catch (err: unknown) {
+    console.error('[auth] Password recovery error:', err instanceof Error ? err.message : 'Unknown error');
   }
 
   // Always return generic success to prevent email enumeration attacks

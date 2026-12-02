@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Goal } from '@/types';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency, formatPercent, parseDateSafe } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 
 interface GoalModalProps {
   isOpen: boolean;
@@ -18,6 +19,9 @@ export const GoalModal: React.FC<GoalModalProps> = ({
   onSave,
   initialData,
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [name, setName] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
   const [currentAmount, setCurrentAmount] = useState('0');
@@ -35,10 +39,13 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       setName('');
       setTargetAmount('');
       setCurrentAmount('0');
-      // Default target date 1 year from now
+      // Default target date 1 year from now (local timezone)
       const d = new Date();
       d.setFullYear(d.getFullYear() + 1);
-      setTargetDate(d.toISOString().split('T')[0]);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      setTargetDate(`${y}-${m}-${day}`);
     }
     setError('');
     setIsSubmitting(false);
@@ -52,9 +59,11 @@ export const GoalModal: React.FC<GoalModalProps> = ({
   // Auto-calculate required monthly contribution
   let monthsUntilTarget = 12;
   if (targetDate) {
-    const tDate = new Date(targetDate);
-    const now = new Date();
-    monthsUntilTarget = Math.max(1, (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth()));
+    const tDate = parseDateSafe(targetDate);
+    if (tDate) {
+      const now = new Date();
+      monthsUntilTarget = Math.max(1, (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth()));
+    }
   }
   const requiredMonthly = remaining > 0 ? Math.ceil(remaining / monthsUntilTarget) : 0;
 
@@ -82,7 +91,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       setError('');
       await onSave({
         name: name.trim(),
-        category: 'Custom',
+        category: initialData?.category || 'Custom',
         targetAmount: numTarget,
         currentAmount: numCurrent,
         targetDate,
@@ -159,7 +168,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Target Amount (₹) <span className="text-rose-500">*</span>
+              Target Amount ({currency}) <span className="text-rose-500">*</span>
             </label>
             <input
               type="number"
@@ -175,7 +184,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Current Saved (₹)
+              Current Saved ({currency})
             </label>
             <input
               type="number"
@@ -217,9 +226,9 @@ export const GoalModal: React.FC<GoalModalProps> = ({
               />
             </div>
             <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
-              <span>Remaining: <strong className="text-slate-700 dark:text-slate-300">{formatCurrency(remaining)}</strong></span>
+              <span>Remaining: <strong className="text-slate-700 dark:text-slate-300">{formatCurrency(remaining, { symbol: currency })}</strong></span>
               {requiredMonthly > 0 && (
-                <span>Need monthly: <strong className="text-sky-600 dark:text-sky-400">~{formatCurrency(requiredMonthly)}</strong></span>
+                <span>Need monthly: <strong className="text-sky-600 dark:text-sky-400">~{formatCurrency(requiredMonthly, { symbol: currency })}</strong></span>
               )}
             </div>
           </div>

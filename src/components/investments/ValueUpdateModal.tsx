@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Investment } from '@/types';
 import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 
 interface ValueUpdateModalProps {
   isOpen: boolean;
@@ -18,6 +19,9 @@ export const ValueUpdateModal: React.FC<ValueUpdateModalProps> = ({
   investment,
   onUpdate,
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [value, setValue] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -82,18 +86,18 @@ export const ValueUpdateModal: React.FC<ValueUpdateModalProps> = ({
         </div>
       }
     >
-      <form id="value-update-form" onSubmit={(e) => e.preventDefault()} className="space-y-4">
+      <form id="value-update-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl">
           <span className="text-xs text-slate-500 block">{investment.type}</span>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">{investment.name}</h4>
           <span className="text-xs text-slate-500">
-            Invested Amount: {formatCurrency(investment.investedAmount)}
+            Invested Amount: {formatCurrency(investment.investedAmount, { symbol: currency })}
           </span>
         </div>
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-            New Current Value (₹)
+            New Current Value ({currency})
           </label>
           <input
             type="number"

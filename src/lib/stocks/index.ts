@@ -26,6 +26,23 @@ interface CacheEntry {
 
 const quoteCache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_CACHE_ENTRIES = 200;
+
+function setClientQuoteCache(key: string, quote: StockQuote) {
+  const now = Date.now();
+  if (quoteCache.size >= MAX_CACHE_ENTRIES) {
+    quoteCache.forEach((entry, k) => {
+      if (now - entry.timestamp >= CACHE_TTL_MS) {
+        quoteCache.delete(k);
+      }
+    });
+    if (quoteCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = quoteCache.keys().next();
+      if (!oldest.done && oldest.value) quoteCache.delete(oldest.value);
+    }
+  }
+  quoteCache.set(key, { quote, timestamp: now });
+}
 
 /**
  * Fetch live stock quote via server proxy
@@ -62,14 +79,14 @@ export async function fetchStockQuote(symbol: string, exchange = 'NSE'): Promise
         status: 'success',
       };
 
-      quoteCache.set(cacheKey, { quote, timestamp: Date.now() });
+      setClientQuoteCache(cacheKey, quote);
       return quote;
     }
 
     return {
       symbol,
       exchange,
-      price: cached ? cached.quote.price : 0,
+      price: 0,
       lastUpdated: new Date().toLocaleTimeString(),
       source: 'api',
       message: data?.message || 'The quote service did not return a current price.',
@@ -80,7 +97,7 @@ export async function fetchStockQuote(symbol: string, exchange = 'NSE'): Promise
     return {
       symbol,
       exchange,
-      price: cached ? cached.quote.price : 0,
+      price: 0,
       lastUpdated: new Date().toLocaleTimeString(),
       source: 'api',
       message: err instanceof Error ? err.message : 'The quote service could not be reached.',

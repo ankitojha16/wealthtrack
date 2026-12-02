@@ -4,10 +4,18 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Investment, InvestmentType } from '@/types';
 import { INVESTMENT_TYPES } from '@/lib/data/categories';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency } from '@/lib/formatters';
 import { calculateFD, calculateXIRR } from '@/lib/calculations';
+import { useFinance } from '@/lib/context/FinanceContext';
 import { searchStocks, fetchStockQuote, StockSearchResult } from '@/lib/stocks';
-import { TrendingUp, TrendingDown, Search, Sparkles } from 'lucide-react';
+import { Search, Sparkles } from 'lucide-react';
+
+function formatLocalYMD(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 interface InvestmentModalProps {
   isOpen: boolean;
@@ -24,6 +32,9 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
   initialData,
   initialType = 'SIP',
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [type, setType] = useState<InvestmentType>(initialType);
   
   // Generic / SIP / Lumpsum / FD
@@ -64,18 +75,30 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
         setQuoteStatus(initialData.apiStatus === 'success' ? 'success' : 'idle');
         setQuoteMessage('');
       } else {
-        setAmount(initialData.investedAmount.toString());
         setCurrentValue(initialData.currentValue.toString());
         setStartMonthYear(initialData.investmentDate ? initialData.investmentDate.slice(0, 7) : ''); // YYYY-MM
-        
+
+        let computedYears = 0;
         if (initialData.investmentDate && initialData.maturityDate) {
-           const y1 = parseInt(initialData.investmentDate.split('-')[0]);
-           const y2 = parseInt(initialData.maturityDate.split('-')[0]);
-           setTotalYears((y2 - y1).toString());
+          const [y1, m1] = initialData.investmentDate.split('-').map(Number);
+          const [y2, m2] = initialData.maturityDate.split('-').map(Number);
+          if (Number.isFinite(y1) && Number.isFinite(y2)) {
+            computedYears = Math.max(0.5, Math.round(((y2 - y1) + ((m2 || 1) - (m1 || 1)) / 12) * 2) / 2);
+            setTotalYears(computedYears.toString());
+          } else {
+            setTotalYears('');
+          }
         } else {
-           setTotalYears('');
+          setTotalYears('');
         }
-        
+
+        if (initialData.type === 'SIP' && computedYears > 0) {
+          const monthlySip = initialData.investedAmount / (computedYears * 12);
+          setAmount((Math.round(monthlySip * 100) / 100).toString());
+        } else {
+          setAmount(initialData.investedAmount.toString());
+        }
+
         setInterestRate(initialData.interestRate?.toString() || '');
       }
     } else {
@@ -148,33 +171,33 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
       
       if (type === 'SIP') {
         const months = Math.floor(Number(totalYears) * 12);
-        const end = new Date(start);
-        end.setMonth(end.getMonth() + months);
+        if (months <= 0) return null;
+        const end = new Date(start.getFullYear(), start.getMonth() + months, 1);
         if (isNaN(end.getTime())) return null;
         
         const flows = Array.from({ length: months }, (_, i) => ({
           amount: -Number(amount),
-          date: new Date(start.getFullYear(), start.getMonth() + i, 1).toISOString().slice(0, 10),
+          date: formatLocalYMD(new Date(start.getFullYear(), start.getMonth() + i, 1)),
         }));
-        flows.push({ amount: Number(currentValue), date: end.toISOString().slice(0, 10) });
+        flows.push({ amount: Number(currentValue), date: formatLocalYMD(end) });
         
         const result = calculateXIRR(flows);
         return result.status === 'converged' ? result.xirr : null;
       }
       
       if (type === 'Lumpsum') {
-        const end = new Date(start);
-        end.setFullYear(end.getFullYear() + Number(totalYears));
+        const months = Math.round(Number(totalYears) * 12);
+        const end = new Date(start.getFullYear(), start.getMonth() + months, 1);
         if (isNaN(end.getTime())) return null;
 
         const result = calculateXIRR([
-          { amount: -Number(amount), date: start.toISOString().slice(0, 10) },
-          { amount: Number(currentValue), date: end.toISOString().slice(0, 10) },
+          { amount: -Number(amount), date: formatLocalYMD(start) },
+          { amount: Number(currentValue), date: formatLocalYMD(end) },
         ]);
         return result.status === 'converged' ? result.xirr : null;
       }
       return null;
-    } catch (e) {
+    } catch {
       return null;
     }
   };
@@ -199,7 +222,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
         purchasePrice: Number(purchasePrice),
         investedAmount: Math.round(totalInvested),
         currentValue: Math.round(cv),
-        investmentDate: new Date().toISOString().slice(0, 10),
+        investmentDate: initialData?.investmentDate || formatLocalYMD(new Date()),
         currentPrice: Number(currentPrice) > 0 ? Number(currentPrice) : undefined,
         priceSource: quoteStatus === 'success' ? 'api' : 'manual',
         apiProvider: quoteStatus === 'success' ? apiProvider : undefined,
@@ -218,34 +241,35 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
       if (Number(totalYears) <= 0) throw new Error('Please enter total years for investment.');
       if (Number(currentValue) < 0) throw new Error('Current value must be non-negative.');
       
+      const [sy, sm] = startMonthYear.split('-').map(Number);
       investmentDate = `${startMonthYear}-01`;
-      const end = new Date(investmentDate);
-      end.setFullYear(end.getFullYear() + Number(totalYears));
-      matDate = end.toISOString().slice(0, 10);
+      const end = new Date(sy, (sm || 1) - 1 + Math.round(Number(totalYears) * 12), 1);
+      matDate = formatLocalYMD(end);
     }
     
     if (type === 'FD') {
       if (Number(totalYears) <= 0) throw new Error('Please enter total years for FD.');
       if (Number(interestRate) < 0) throw new Error('Please enter a valid interest rate.');
       
-      investmentDate = new Date().toISOString().slice(0, 10);
-      const end = new Date(investmentDate);
-      end.setFullYear(end.getFullYear() + Number(totalYears));
-      matDate = end.toISOString().slice(0, 10);
+      const today = new Date();
+      investmentDate = initialData?.investmentDate || formatLocalYMD(today);
+      const [fy, fm, fdDay] = investmentDate.split('-').map(Number);
+      const end = new Date(fy, (fm || 1) - 1 + Math.round(Number(totalYears) * 12), fdDay || 1);
+      matDate = formatLocalYMD(end);
     }
 
     let actualInvested = Number(amount);
     let actualCurrent = Number(currentValue || amount);
 
     if (type === 'SIP') {
-      actualInvested = Number(amount) * (Number(totalYears) * 12);
+      actualInvested = Math.round(Number(amount) * (Number(totalYears) * 12));
     } else if (type === 'FD') {
       const fd = calculateFD(Number(amount), Number(interestRate), Number(totalYears));
       actualCurrent = fd.maturityValue;
     }
 
     return {
-      name: `${type} Investment`,
+      name: initialData?.name || `${type} Investment`,
       type,
       investedAmount: actualInvested,
       currentValue: actualCurrent,
@@ -336,7 +360,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
         {type === 'SIP' && (
           <>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">SIP Amount (₹) <span className="text-rose-500">*</span></label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Monthly SIP Amount ({currency}) <span className="text-rose-500">*</span></label>
               <input type="number" step="any" min="1" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="5000" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -350,7 +374,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Current Value (₹) <span className="text-rose-500">*</span></label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Current Value ({currency}) <span className="text-rose-500">*</span></label>
               <input type="number" step="any" min="0" required value={currentValue} onChange={(e) => setCurrentValue(e.target.value)} placeholder="300000" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm" />
             </div>
             {xirr !== null && (
@@ -365,7 +389,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
         {type === 'Lumpsum' && (
           <>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Investment Amount (₹) <span className="text-rose-500">*</span></label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Investment Amount ({currency}) <span className="text-rose-500">*</span></label>
               <input type="number" step="any" min="1" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="50000" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -379,7 +403,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Current Value (₹) <span className="text-rose-500">*</span></label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Current Value ({currency}) <span className="text-rose-500">*</span></label>
               <input type="number" step="any" min="0" required value={currentValue} onChange={(e) => setCurrentValue(e.target.value)} placeholder="60000" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm" />
             </div>
             {xirr !== null && (
@@ -394,7 +418,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
         {type === 'FD' && (
           <>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Amount (₹) <span className="text-rose-500">*</span></label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Amount ({currency}) <span className="text-rose-500">*</span></label>
               <input type="number" step="any" min="1" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="100000" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -411,7 +435,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
               <div className="p-3.5 rounded-xl border border-sky-200/80 bg-sky-50/60 dark:border-sky-900/60 dark:bg-sky-950/20 text-xs">
                 <div className="text-slate-500 dark:text-slate-400">Maturity Value</div>
                 <div className="text-lg font-black text-slate-900 dark:text-white">
-                  {formatCurrency(calculateFD(Number(amount), Number(interestRate), Number(totalYears)).maturityValue)}
+                  {formatCurrency(calculateFD(Number(amount), Number(interestRate), Number(totalYears)).maturityValue, { symbol: currency })}
                 </div>
               </div>
             )}
@@ -459,7 +483,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
                   {quoteStatus === 'success' ? (
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-emerald-600 flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" /> Latest EOD price</span>
-                      <span className="font-bold">₹{Number(currentPrice || 0).toLocaleString()}</span>
+                      <span className="font-bold">{currency}{Number(currentPrice || 0).toLocaleString()}</span>
                     </div>
                   ) : quoteStatus === 'loading' ? (
                     <span className="text-sky-600 animate-pulse">Fetching latest market close...</span>
@@ -472,7 +496,7 @@ export const InvestmentModal: React.FC<InvestmentModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Purchase Price (₹) <span className="text-rose-500">*</span></label>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Purchase Price ({currency}) <span className="text-rose-500">*</span></label>
                     <input type="number" step="any" min="0.01" required value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} placeholder="1650.50" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm" />
                   </div>
                   <div>

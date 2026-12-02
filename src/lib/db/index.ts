@@ -37,9 +37,14 @@ export const STORES = {
 
 type StoreName = typeof STORES[keyof typeof STORES];
 
+let cachedDBPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDBPromise) return cachedDBPromise;
+
+  cachedDBPromise = new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
+      cachedDBPromise = null;
       return reject(new Error('IndexedDB not supported or running on server'));
     }
 
@@ -89,16 +94,51 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        cachedDBPromise = null;
+      };
+      db.onclose = () => {
+        cachedDBPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      cachedDBPromise = null;
+      reject(request.error);
+    };
   });
+
+  return cachedDBPromise;
+}
+
+function readLocalFallback<T>(storeName: StoreName): T[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const data = localStorage.getItem(`wt_${storeName}`);
+    return data ? (JSON.parse(data) as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function getKeyField(storeName: StoreName): string {
+  return storeName === STORES.BUDGETS
+    ? 'category'
+    : storeName === STORES.SNAPSHOTS
+    ? 'monthYear'
+    : storeName === STORES.SETTINGS
+    ? 'key'
+    : 'id';
 }
 
 // Generic IndexedDB CRUD helpers with LocalStorage fallback
 async function getAllFromStore<T>(storeName: StoreName): Promise<T[]> {
   try {
     const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, 'readonly');
       const store = tx.objectStore(storeName);
       const request = store.getAll();
@@ -106,12 +146,7 @@ async function getAllFromStore<T>(storeName: StoreName): Promise<T[]> {
       request.onerror = () => reject(request.error);
     });
   } catch {
-    // LocalStorage fallback
-    if (typeof window !== 'undefined') {
-      const data = localStorage.getItem(`wt_${storeName}`);
-      return data ? JSON.parse(data) : [];
-    }
-    return [];
+    return readLocalFallback<T>(storeName);
   }
 }
 
@@ -121,46 +156,86 @@ async function putToStore<T extends { id?: string; category?: string; monthYear?
 ): Promise<T> {
   try {
     const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      const request = store.put(item);
-      request.onsuccess = () => resolve(item);
-      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve(item);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+      tx.objectStore(storeName).put(item);
     });
   } catch {
     if (typeof window !== 'undefined') {
-      const current = await getAllFromStore<T>(storeName);
-      const keyField = storeName === STORES.BUDGETS ? 'category' : storeName === STORES.SNAPSHOTS ? 'monthYear' : storeName === STORES.SETTINGS ? 'key' : 'id';
-      const keyVal = (item as Record<string, unknown>)[keyField];
-      const index = current.findIndex((x) => (x as Record<string, unknown>)[keyField] === keyVal);
-      if (index >= 0) {
-        current[index] = item;
-      } else {
-        current.push(item);
+      try {
+        const current = readLocalFallback<T>(storeName);
+        const keyField = getKeyField(storeName);
+        const keyVal = (item as Record<string, unknown>)[keyField];
+        const index = current.findIndex((x) => (x as Record<string, unknown>)[keyField] === keyVal);
+        if (index >= 0) current[index] = item;
+        else current.push(item);
+        localStorage.setItem(`wt_${storeName}`, JSON.stringify(current));
+      } catch {
+        // Ignore storage quota errors
       }
-      localStorage.setItem(`wt_${storeName}`, JSON.stringify(current));
     }
     return item;
+  }
+}
+
+async function putManyToStore<T extends { id?: string; category?: string; monthYear?: string; key?: string }>(
+  storeName: StoreName,
+  items: T[]
+): Promise<T[]> {
+  if (!items.length) return [];
+  try {
+    const db = await openDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      tx.oncomplete = () => resolve(items);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB bulk transaction aborted'));
+      for (const item of items) {
+        store.put(item);
+      }
+    });
+  } catch {
+    if (typeof window !== 'undefined') {
+      try {
+        const current = readLocalFallback<T>(storeName);
+        const keyField = getKeyField(storeName);
+        const map = new Map<unknown, T>(current.map((x) => [(x as Record<string, unknown>)[keyField], x]));
+        for (const item of items) {
+          map.set((item as Record<string, unknown>)[keyField], item);
+        }
+        localStorage.setItem(`wt_${storeName}`, JSON.stringify(Array.from(map.values())));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    return items;
   }
 }
 
 async function deleteFromStore(storeName: StoreName, key: string): Promise<void> {
   try {
     const db = await openDB();
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      const request = store.delete(key);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB delete aborted'));
+      tx.objectStore(storeName).delete(key);
     });
   } catch {
     if (typeof window !== 'undefined') {
-      const current = await getAllFromStore<Record<string, unknown>>(storeName);
-      const keyField = storeName === STORES.BUDGETS ? 'category' : storeName === STORES.SNAPSHOTS ? 'monthYear' : storeName === STORES.SETTINGS ? 'key' : 'id';
-      const filtered = current.filter((x) => x[keyField] !== key);
-      localStorage.setItem(`wt_${storeName}`, JSON.stringify(filtered));
+      try {
+        const current = readLocalFallback<Record<string, unknown>>(storeName);
+        const keyField = getKeyField(storeName);
+        const filtered = current.filter((x) => x[keyField] !== key);
+        localStorage.setItem(`wt_${storeName}`, JSON.stringify(filtered));
+      } catch {
+        // Ignore storage quota errors
+      }
     }
   }
 }
@@ -168,41 +243,49 @@ async function deleteFromStore(storeName: StoreName, key: string): Promise<void>
 // ----------------- TRANSACTIONS -----------------
 export const getTransactions = () => getAllFromStore<Transaction>(STORES.TRANSACTIONS);
 export const saveTransaction = (tx: Transaction) => putToStore(STORES.TRANSACTIONS, tx);
+export const saveTransactionsBulk = (txs: Transaction[]) => putManyToStore(STORES.TRANSACTIONS, txs);
 export const deleteTransaction = (id: string) => deleteFromStore(STORES.TRANSACTIONS, id);
 
 // ----------------- BUDGETS -----------------
 export const getBudgets = () => getAllFromStore<CategoryBudget>(STORES.BUDGETS);
 export const saveBudget = (budget: CategoryBudget) => putToStore(STORES.BUDGETS, budget);
+export const saveBudgetsBulk = (budgets: CategoryBudget[]) => putManyToStore(STORES.BUDGETS, budgets);
 export const deleteBudget = (category: string) => deleteFromStore(STORES.BUDGETS, category);
 
 // ----------------- INVESTMENTS -----------------
 export const getInvestments = () => getAllFromStore<Investment>(STORES.INVESTMENTS);
 export const saveInvestment = (inv: Investment) => putToStore(STORES.INVESTMENTS, inv);
+export const saveInvestmentsBulk = (invs: Investment[]) => putManyToStore(STORES.INVESTMENTS, invs);
 export const deleteInvestment = (id: string) => deleteFromStore(STORES.INVESTMENTS, id);
 
 // ----------------- GOALS -----------------
 export const getGoals = () => getAllFromStore<Goal>(STORES.GOALS);
 export const saveGoal = (goal: Goal) => putToStore(STORES.GOALS, goal);
+export const saveGoalsBulk = (goals: Goal[]) => putManyToStore(STORES.GOALS, goals);
 export const deleteGoal = (id: string) => deleteFromStore(STORES.GOALS, id);
 
 // ----------------- LOANS -----------------
 export const getLoans = () => getAllFromStore<Loan>(STORES.LOANS);
 export const saveLoan = (loan: Loan) => putToStore(STORES.LOANS, loan);
+export const saveLoansBulk = (loans: Loan[]) => putManyToStore(STORES.LOANS, loans);
 export const deleteLoan = (id: string) => deleteFromStore(STORES.LOANS, id);
 
 // ----------------- ASSETS -----------------
 export const getAssets = () => getAllFromStore<Asset>(STORES.ASSETS);
 export const saveAsset = (asset: Asset) => putToStore(STORES.ASSETS, asset);
+export const saveAssetsBulk = (assets: Asset[]) => putManyToStore(STORES.ASSETS, assets);
 export const deleteAsset = (id: string) => deleteFromStore(STORES.ASSETS, id);
 
 // ----------------- LIABILITIES -----------------
 export const getLiabilities = () => getAllFromStore<Liability>(STORES.LIABILITIES);
 export const saveLiability = (liability: Liability) => putToStore(STORES.LIABILITIES, liability);
+export const saveLiabilitiesBulk = (liabilities: Liability[]) => putManyToStore(STORES.LIABILITIES, liabilities);
 export const deleteLiability = (id: string) => deleteFromStore(STORES.LIABILITIES, id);
 
 // ----------------- SNAPSHOTS -----------------
 export const getSnapshots = () => getAllFromStore<MonthlySnapshot>(STORES.SNAPSHOTS);
 export const saveSnapshot = (snapshot: MonthlySnapshot) => putToStore(STORES.SNAPSHOTS, snapshot);
+export const saveSnapshotsBulk = (snapshots: MonthlySnapshot[]) => putManyToStore(STORES.SNAPSHOTS, snapshots);
 
 // ----------------- SETTINGS -----------------
 export async function getSettings(): Promise<UserSettings> {
@@ -224,17 +307,26 @@ export async function clearAllData(): Promise<void> {
   try {
     const db = await openDB();
     const storeNames = Object.values(STORES);
-    const tx = db.transaction(storeNames, 'readwrite');
-    for (const storeName of storeNames) {
-      tx.objectStore(storeName).clear();
-    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeNames, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB clear aborted'));
+      for (const storeName of storeNames) {
+        tx.objectStore(storeName).clear();
+      }
+    });
   } catch {
     // fallback
   }
 
   if (typeof window !== 'undefined') {
     for (const key of Object.values(STORES)) {
-      localStorage.removeItem(`wt_${key}`);
+      try {
+        localStorage.removeItem(`wt_${key}`);
+      } catch {
+        // Ignore storage errors
+      }
     }
   }
 }

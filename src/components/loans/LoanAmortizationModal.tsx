@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Loan } from '@/types';
 import { calculateEMI, calculateLoanPrepayment } from '@/lib/calculations';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency } from '@/lib/formatters';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { downloadFile } from '@/lib/export-import';
 import {
@@ -13,9 +13,6 @@ import {
   TrendingDown,
   Clock,
   Download,
-  AlertCircle,
-  ArrowRight,
-  ShieldCheck,
 } from 'lucide-react';
 
 interface LoanAmortizationModalProps {
@@ -36,15 +33,19 @@ export const LoanAmortizationModal: React.FC<LoanAmortizationModalProps> = ({
   const [prepaymentAmountInput, setPrepaymentAmountInput] = useState<string>('50000');
   const [prepaymentMonthInput, setPrepaymentMonthInput] = useState<string>('3');
 
+  useEffect(() => {
+    setInterestRateInput(loan?.interestRate && loan.interestRate > 0 ? String(loan.interestRate) : '10.5');
+  }, [loan?.id, loan?.interestRate, isOpen]);
+
   // Initialize or fallback to loan rate
   const annualRate = useMemo(() => {
     const custom = parseFloat(interestRateInput);
     if (!isNaN(custom) && custom > 0) return custom;
-    return loan?.interestRate && loan.interestRate > 0 ? loan.interestRate : 10.5; // fallback standard 10.5%
+    return loan?.interestRate && loan.interestRate > 0 ? loan.interestRate : 10.5;
   }, [interestRateInput, loan?.interestRate]);
 
   const principal = loan?.outstandingAmount || 0;
-  const tenureMonths = loan?.emisRemaining || 12;
+  const tenureMonths = loan ? Math.max(0, loan.emisRemaining ?? 0) : 0;
   const prepaymentAmount = parseFloat(prepaymentAmountInput) || 0;
   const prepaymentMonth = parseInt(prepaymentMonthInput, 10) || 1;
 
@@ -104,7 +105,7 @@ export const LoanAmortizationModal: React.FC<LoanAmortizationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-all shadow-xs"
+            className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-all shadow-sm"
           >
             Close
           </button>
@@ -134,9 +135,10 @@ export const LoanAmortizationModal: React.FC<LoanAmortizationModalProps> = ({
                 step="0.1"
                 min="1"
                 max="50"
-                value={interestRateInput || annualRate}
+                aria-label="Annual interest rate percentage"
+                value={interestRateInput}
                 onChange={(e) => setInterestRateInput(e.target.value)}
-                className="w-14 px-1.5 py-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-black text-slate-900 dark:text-white"
+                className="w-16 px-1.5 py-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-black text-slate-900 dark:text-white"
               />
               <span className="text-xs font-bold text-slate-500">% p.a.</span>
             </div>
@@ -150,7 +152,7 @@ export const LoanAmortizationModal: React.FC<LoanAmortizationModalProps> = ({
         </div>
 
         {/* Prepayment Simulator Card */}
-        <div className="p-5 rounded-3xl bg-linear-to-br from-indigo-500/10 via-sky-500/10 to-emerald-500/10 dark:from-indigo-950/40 dark:via-sky-950/30 dark:to-emerald-950/40 border border-indigo-200/80 dark:border-indigo-900/50 space-y-4">
+        <div className="p-5 rounded-3xl bg-gradient-to-br from-indigo-500/10 via-sky-500/10 to-emerald-500/10 dark:from-indigo-950/40 dark:via-sky-950/30 dark:to-emerald-950/40 border border-indigo-200/80 dark:border-indigo-900/50 space-y-4">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/30">
               <Sparkles className="w-4 h-4" />

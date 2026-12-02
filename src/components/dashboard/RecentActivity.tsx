@@ -178,13 +178,14 @@ export const RecentActivity: React.FC<RecentActivityProps> = React.memo(function
                     {formatCurrency(tx.amount, { symbol: settings.currencySymbol })}
                   </span>
 
-                  {/* Actions on hover */}
-                  <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity">
+                  {/* Actions visible on touch/focus and desktop hover */}
+                  <div className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 flex items-center gap-1 transition-opacity">
                     {onEditTransaction && (
                       <button
                         type="button"
+                        aria-label={`Edit ${tx.category} transaction`}
                         onClick={() => onEditTransaction(tx)}
-                        className="p-1 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                         title="Edit transaction"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
@@ -192,12 +193,13 @@ export const RecentActivity: React.FC<RecentActivityProps> = React.memo(function
                     )}
                     <button
                       type="button"
+                      aria-label={`Delete ${tx.category} transaction`}
                       onClick={() => {
                         if (confirm('Delete this transaction?')) {
                           removeTransaction(tx.id);
                         }
                       }}
-                      className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
                       title="Delete transaction"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

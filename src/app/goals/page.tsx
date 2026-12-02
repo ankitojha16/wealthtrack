@@ -1,10 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
-import { formatCurrency, formatPercent, formatDate, formatMonthYear } from '@/lib/formatters';
-import { GoalModal } from '@/components/goals/GoalModal';
-import { ContributeModal } from '@/components/goals/ContributeModal';
+import { formatCurrency, formatPercent, formatMonthYear, parseDateSafe } from '@/lib/formatters';
 import { Goal } from '@/types';
 import { calculateGoalsPace } from '@/lib/calculations';
 import {
@@ -15,11 +14,17 @@ import {
   Edit2,
   Trash2,
   DollarSign,
-  TrendingUp,
   CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
 } from 'lucide-react';
+
+const GoalModal = dynamic(
+  () => import('@/components/goals/GoalModal').then((m) => m.GoalModal),
+  { ssr: false }
+);
+const ContributeModal = dynamic(
+  () => import('@/components/goals/ContributeModal').then((m) => m.ContributeModal),
+  { ssr: false }
+);
 
 export default function GoalsPage() {
   const {
@@ -41,7 +46,7 @@ export default function GoalsPage() {
   const totalSaved = goals.reduce((sum, g) => sum + g.currentAmount, 0);
   const totalRemaining = Math.max(0, totalTarget - totalSaved);
   const overallProgress = totalTarget > 0 ? (totalSaved / totalTarget) * 100 : 0;
-  const completedGoalsCount = goals.filter((g) => g.currentAmount >= g.targetAmount).length;
+  const completedGoalsCount = goals.filter((g) => g.targetAmount > 0 && g.currentAmount >= g.targetAmount).length;
 
   const paceAnalysis = React.useMemo(
     () => calculateGoalsPace(goals, monthlySavings),
@@ -217,12 +222,14 @@ export default function GoalsPage() {
           {goals.map((goal) => {
             const percent = goal.targetAmount > 0 ? (goal.currentAmount / goal.targetAmount) * 100 : 0;
             const remaining = Math.max(0, goal.targetAmount - goal.currentAmount);
-            const isCompleted = goal.currentAmount >= goal.targetAmount;
+            const isCompleted = goal.targetAmount > 0 && goal.currentAmount >= goal.targetAmount;
 
             // Compute remaining months & overdue state
-            const tDate = new Date(goal.targetDate);
+            const tDate = parseDateSafe(goal.targetDate);
             const now = new Date();
-            const rawMonthsDiff = (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth());
+            const rawMonthsDiff = !isNaN(tDate.getTime())
+              ? (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth())
+              : 1;
             const isOverdue = !isCompleted && rawMonthsDiff < 0;
             const monthsLeft = Math.max(1, rawMonthsDiff);
             const reqMonthly = remaining > 0 ? Math.ceil(remaining / monthsLeft) : 0;
@@ -240,6 +247,7 @@ export default function GoalsPage() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        aria-label={`Edit goal ${goal.name}`}
                         onClick={() => {
                           setEditingGoal(goal);
                           setIsModalOpen(true);
@@ -251,6 +259,7 @@ export default function GoalsPage() {
                       </button>
                       <button
                         type="button"
+                        aria-label={`Delete goal ${goal.name}`}
                         onClick={() => {
                           if (confirm(`Delete goal "${goal.name}"?`)) {
                             removeGoal(goal.id);

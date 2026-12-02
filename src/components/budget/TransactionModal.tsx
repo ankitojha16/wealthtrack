@@ -5,6 +5,7 @@ import { Modal } from '@/components/common/Modal';
 import { Transaction, TransactionType } from '@/types';
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from '@/lib/data/categories';
 import { getCurrentDateString } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -21,6 +22,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   initialData,
   defaultType = 'expense',
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [type, setType] = useState<TransactionType>(defaultType);
   const [amount, setAmount] = useState<string>('');
   const [category, setCategory] = useState<string>('');
@@ -170,7 +174,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         {/* Amount */}
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-            Amount (₹) <span className="text-rose-500">*</span>
+            Amount ({currency}) <span className="text-rose-500">*</span>
           </label>
           <input
             type="number"

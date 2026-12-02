@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -30,6 +30,15 @@ export const MobileNav: React.FC = () => {
   const pathname = usePathname();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const { user, signOutUser } = useFinance();
+
+  useEffect(() => {
+    if (!isMoreOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMoreOpen(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isMoreOpen]);
 
   const mainTabs = [
     { label: 'Home', href: '/', icon: Home },
@@ -83,6 +92,8 @@ export const MobileNav: React.FC = () => {
           {/* More Tab Trigger */}
           <button
             type="button"
+            aria-expanded={isMoreOpen}
+            aria-haspopup="dialog"
             onClick={() => setIsMoreOpen(true)}
             className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
               isMoreOpen
@@ -103,10 +114,16 @@ export const MobileNav: React.FC = () => {
           <div
             className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
             onClick={() => setIsMoreOpen(false)}
+            aria-hidden="true"
           />
 
           {/* Sheet */}
-          <div className="relative z-10 w-full bg-white dark:bg-slate-900 rounded-t-3xl p-6 shadow-2xl border-t border-slate-200 dark:border-slate-800 max-h-[80vh] overflow-y-auto animate-fade-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="More navigation options"
+            className="relative z-10 w-full bg-white dark:bg-slate-900 rounded-t-3xl p-6 shadow-2xl border-t border-slate-200 dark:border-slate-800 max-h-[80vh] overflow-y-auto animate-fade-in"
+          >
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">More Options</h3>
@@ -114,6 +131,7 @@ export const MobileNav: React.FC = () => {
               </div>
               <button
                 type="button"
+                aria-label="Close menu"
                 onClick={() => setIsMoreOpen(false)}
                 className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
               >

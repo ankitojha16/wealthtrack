@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -21,6 +21,8 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   maxWidthClass = 'max-w-md',
 }) => {
+  const titleId = useId();
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -55,9 +57,10 @@ export const Modal: React.FC<ModalProps> = ({
         className={`relative w-full ${maxWidthClass} max-w-full bg-white dark:bg-slate-900 rounded-t-[1.5rem] sm:rounded-2xl shadow-2xl border-t sm:border border-slate-200/80 dark:border-slate-800 z-10 animate-fade-in max-h-[92dvh] sm:max-h-[calc(100dvh-3rem)] flex flex-col overflow-hidden`}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
         <div className="flex items-center justify-between p-4 sm:p-6 pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">{title}</h3>
+          <h3 id={titleId} className="text-lg font-bold text-slate-900 dark:text-white">{title}</h3>
           <button
             type="button"
             onClick={onClose}

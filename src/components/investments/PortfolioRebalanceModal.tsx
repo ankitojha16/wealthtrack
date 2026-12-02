@@ -102,7 +102,7 @@ export const PortfolioRebalanceModal: React.FC<PortfolioRebalanceModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-all shadow-xs"
+            className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition-all shadow-sm"
           >
             Done
           </button>
@@ -128,7 +128,7 @@ export const PortfolioRebalanceModal: React.FC<PortfolioRebalanceModalProps> = (
                 onClick={() => setProfile(m.id as ModelProfile)}
                 className={`p-3 rounded-2xl border text-left transition-all ${
                   profile === m.id
-                    ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/60 shadow-xs'
+                    ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/60 shadow-sm'
                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
                 }`}
               >

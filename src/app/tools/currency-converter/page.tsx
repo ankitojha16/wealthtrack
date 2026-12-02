@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useFinance } from '@/lib/context/FinanceContext';
 import {
@@ -10,13 +10,9 @@ import {
   convertCurrency,
   getAllCrossRates,
 } from '@/lib/data/currencies';
-import { formatCurrency } from '@/lib/formatters';
 import {
   Coins,
   ArrowRightLeft,
-  ArrowRight,
-  Sparkles,
-  TrendingUp,
   Globe2,
   CheckCircle2,
   Settings,
@@ -24,9 +20,8 @@ import {
 } from 'lucide-react';
 
 export default function CurrencyConverterPage() {
-  const { settings, updateSettings } = useFinance();
+  const { settings, updateSettings, loading } = useFinance();
 
-  // Initialize with user's preferred currency if available
   const initialBase = settings.currency || 'USD';
   const initialTarget = initialBase === 'USD' ? 'INR' : 'USD';
 
@@ -34,6 +29,15 @@ export default function CurrencyConverterPage() {
   const [toCode, setToCode] = useState<string>(initialTarget);
   const [amountStr, setAmountStr] = useState<string>('100');
   const [appliedNotice, setAppliedNotice] = useState<string>('');
+
+  const hasChangedRef = useRef(false);
+  useEffect(() => {
+    if (!loading && !hasChangedRef.current && settings.currency) {
+      const nextFrom = settings.currency;
+      setFromCode(nextFrom);
+      setToCode(nextFrom === 'USD' ? 'INR' : 'USD');
+    }
+  }, [loading, settings.currency]);
 
   const amount = parseFloat(amountStr) || 0;
   const fromInfo = getCurrencyInfo(fromCode);
@@ -46,6 +50,7 @@ export default function CurrencyConverterPage() {
   const crossRates = getAllCrossRates(fromCode);
 
   const handleSwap = () => {
+    hasChangedRef.current = true;
     const temp = fromCode;
     setFromCode(toCode);
     setToCode(temp);
@@ -56,6 +61,7 @@ export default function CurrencyConverterPage() {
     await updateSettings({
       currency: target.code,
       currencySymbol: target.symbol,
+      numberFormat: target.code === 'INR' ? 'indian' : 'international',
     });
     setAppliedNotice(`WealthTrack primary currency updated to ${target.name} (${target.symbol})`);
     setTimeout(() => setAppliedNotice(''), 4000);
@@ -117,12 +123,16 @@ export default function CurrencyConverterPage() {
           {/* Source Currency & Input (5 cols) */}
           <div className="lg:col-span-5 p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <label htmlFor="from-currency-select" className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 You Send / Base Amount
               </label>
               <select
+                id="from-currency-select"
                 value={fromCode}
-                onChange={(e) => setFromCode(e.target.value)}
+                onChange={(e) => {
+                  hasChangedRef.current = true;
+                  setFromCode(e.target.value);
+                }}
                 className="text-xs font-bold px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer focus:outline-none"
               >
                 {SUPPORTED_CURRENCIES.map((curr) => (
@@ -139,6 +149,7 @@ export default function CurrencyConverterPage() {
               </span>
               <input
                 type="number"
+                aria-label="Amount to convert"
                 min="0"
                 step="any"
                 value={amountStr}
@@ -171,9 +182,10 @@ export default function CurrencyConverterPage() {
           <div className="lg:col-span-1 flex justify-center py-2">
             <button
               type="button"
+              aria-label="Swap currencies"
               onClick={handleSwap}
               title="Swap currencies"
-              className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-600 dark:text-sky-300 hover:scale-110 hover:bg-sky-100 transition-all flex items-center justify-center shadow-xs"
+              className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-600 dark:text-sky-300 hover:scale-110 hover:bg-sky-100 transition-all flex items-center justify-center shadow-sm"
             >
               <ArrowRightLeft className="w-5 h-5" />
             </button>
@@ -182,12 +194,16 @@ export default function CurrencyConverterPage() {
           {/* Target Currency & Result (5 cols) */}
           <div className="lg:col-span-5 p-5 rounded-2xl bg-gradient-to-br from-sky-500/5 via-indigo-500/5 to-transparent border border-sky-200/80 dark:border-sky-900/60 space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <label htmlFor="to-currency-select" className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 You Receive / Converted
               </label>
               <select
+                id="to-currency-select"
                 value={toCode}
-                onChange={(e) => setToCode(e.target.value)}
+                onChange={(e) => {
+                  hasChangedRef.current = true;
+                  setToCode(e.target.value);
+                }}
                 className="text-xs font-bold px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer focus:outline-none"
               >
                 {SUPPORTED_CURRENCIES.map((curr) => (
@@ -327,8 +343,17 @@ export default function CurrencyConverterPage() {
                   return (
                     <tr
                       key={val}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`Convert ${val.toLocaleString()} ${fromCode}`}
                       onClick={() => setAmountStr(val.toString())}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setAmountStr(val.toString());
+                        }
+                      }}
+                      className="hover:bg-slate-50 dark:hover:bg-slate-800/40 focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800/40 cursor-pointer transition-colors"
                       title="Click to load into converter"
                     >
                       <td className="py-2 text-slate-700 dark:text-slate-300 font-bold">

@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Goal } from '@/types';
 import { formatCurrency } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 
 interface ContributeModalProps {
   isOpen: boolean;
@@ -18,14 +19,21 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
   goal,
   onContribute,
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [amount, setAmount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setAmount('');
+    setIsSubmitting(false);
+  }, [goal?.id, isOpen]);
 
   if (!goal) return null;
 
   const numAmount = parseFloat(amount) || 0;
   const newTotal = goal.currentAmount + numAmount;
-  const remaining = Math.max(0, goal.targetAmount - newTotal);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -75,19 +83,19 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
         </div>
       }
     >
-      <form id="contribute-form" onSubmit={(e) => e.preventDefault()} className="space-y-4">
+      <form id="contribute-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl">
           <span className="text-xs text-slate-500 block">{goal.category}</span>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">{goal.name}</h4>
           <div className="flex justify-between text-xs text-slate-500 mt-1">
-            <span>Current: {formatCurrency(goal.currentAmount)}</span>
-            <span>Target: {formatCurrency(goal.targetAmount)}</span>
+            <span>Current: {formatCurrency(goal.currentAmount, { symbol: currency })}</span>
+            <span>Target: {formatCurrency(goal.targetAmount, { symbol: currency })}</span>
           </div>
         </div>
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-            Contribution Amount (₹)
+            Contribution Amount ({currency})
           </label>
           <input
             type="number"
@@ -105,7 +113,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
         {numAmount > 0 && (
           <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200/60 dark:border-slate-800 text-xs flex justify-between items-center">
             <span className="text-slate-500">New Saved Balance</span>
-            <span className="font-bold text-sky-600 dark:text-sky-400">{formatCurrency(newTotal)}</span>
+            <span className="font-bold text-sky-600 dark:text-sky-400">{formatCurrency(newTotal, { symbol: currency })}</span>
           </div>
         )}
       </form>

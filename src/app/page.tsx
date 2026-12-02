@@ -100,11 +100,13 @@ export default function DashboardPage() {
     else setGreeting('Good evening 👋');
   }, []);
 
-  // Expense distribution data for Donut
+  const currentMonthYear = getCurrentMonthYearString();
+
+  // Expense distribution data for Donut (scoped to current month to match chart copy)
   const expenseSegments = useMemo(() => {
     const expenseByCategory: Record<string, number> = {};
     for (const t of transactions) {
-      if (t.type === 'expense') {
+      if (t.type === 'expense' && t.date.startsWith(currentMonthYear)) {
         expenseByCategory[t.category] = (expenseByCategory[t.category] || 0) + (t.amount || 0);
       }
     }
@@ -113,7 +115,7 @@ export default function DashboardPage() {
       value,
       color: CATEGORY_COLORS[label] || '#0284c7',
     }));
-  }, [transactions]);
+  }, [transactions, currentMonthYear]);
 
   // Net worth trend data from authentic snapshots
   const trendData = useMemo(() => {
@@ -122,9 +124,6 @@ export default function DashboardPage() {
       value: s.netWorth,
     }));
   }, [snapshots]);
-
-  // Smart data-driven insights & reminders
-  const currentMonthYear = getCurrentMonthYearString();
 
   const reminders = useMemo(() => {
     const currentMonthSnapshotRecorded = snapshots.some((s) => s.monthYear === currentMonthYear);
@@ -242,7 +241,7 @@ export default function DashboardPage() {
 
       {/* Welcome Banner for Empty / First Login States */}
       {!hasAnyData && (
-        <div className="p-6 rounded-3xl bg-linear-to-r from-sky-500/10 via-indigo-500/10 to-violet-500/10 dark:from-sky-950/40 dark:via-indigo-950/30 dark:to-violet-950/40 border border-sky-200/80 dark:border-sky-900/60 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-6 rounded-3xl bg-gradient-to-r from-sky-500/10 via-indigo-500/10 to-violet-500/10 dark:from-sky-950/40 dark:via-indigo-950/30 dark:to-violet-950/40 border border-sky-200/80 dark:border-sky-900/60 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-[10px] font-bold uppercase tracking-wider">
               <Sparkles className="w-3 h-3 text-sky-500" />
@@ -442,7 +441,7 @@ export default function DashboardPage() {
             ) : (
               <div className="space-y-3.5">
                 {goals.slice(0, 3).map((goal) => {
-                  const progress = (goal.currentAmount / goal.targetAmount) * 100;
+                  const progress = goal.targetAmount > 0 ? (goal.currentAmount / goal.targetAmount) * 100 : 0;
                   return (
                     <div key={goal.id} className="space-y-1">
                       <div className="flex justify-between items-center text-xs">

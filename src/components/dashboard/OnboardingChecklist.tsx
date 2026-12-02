@@ -109,7 +109,7 @@ export const OnboardingChecklist: React.FC<OnboardingChecklistProps> = ({ onOpen
   };
 
   return (
-    <div className="p-5 sm:p-6 rounded-3xl bg-linear-to-r from-sky-500/10 via-indigo-500/10 to-purple-500/10 dark:from-sky-950/40 dark:via-indigo-950/30 dark:to-purple-950/40 border border-sky-200/80 dark:border-sky-900/50 shadow-sm relative overflow-hidden transition-all">
+    <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-sky-500/10 via-indigo-500/10 to-purple-500/10 dark:from-sky-950/40 dark:via-indigo-950/30 dark:to-purple-950/40 border border-sky-200/80 dark:border-sky-900/50 shadow-sm relative overflow-hidden transition-all">
       {/* Decorative background blur */}
       <div className="absolute top-0 right-0 -mt-8 -mr-8 w-40 h-40 bg-sky-400/20 dark:bg-sky-500/10 rounded-full blur-2xl pointer-events-none" />
 
@@ -137,7 +137,7 @@ export const OnboardingChecklist: React.FC<OnboardingChecklistProps> = ({ onOpen
               type="button"
               onClick={handleLoadSample}
               disabled={isLoadingSample}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-800 shadow-xs hover:bg-sky-50 dark:hover:bg-slate-800 transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-800 shadow-sm hover:bg-sky-50 dark:hover:bg-slate-800 transition"
               title="Pre-populate realistic sample portfolio to preview all charts and calculations"
             >
               <Sparkles className="w-3.5 h-3.5 text-sky-500" />
@@ -166,7 +166,7 @@ export const OnboardingChecklist: React.FC<OnboardingChecklistProps> = ({ onOpen
       {/* Progress Bar */}
       <div className="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden mb-4">
         <div
-          className="bg-linear-to-r from-sky-500 to-indigo-600 h-full rounded-full transition-all duration-500"
+          className="bg-gradient-to-r from-sky-500 to-indigo-600 h-full rounded-full transition-all duration-500"
           style={{ width: `${percent}%` }}
         />
       </div>
@@ -181,7 +181,7 @@ export const OnboardingChecklist: React.FC<OnboardingChecklistProps> = ({ onOpen
                 className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between ${
                   step.done
                     ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-900/60'
-                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 shadow-2xs'
+                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 shadow-sm'
                 }`}
               >
                 <div>

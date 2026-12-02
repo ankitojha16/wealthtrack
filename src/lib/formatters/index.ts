@@ -4,9 +4,11 @@
  */
 export function formatIndianNumber(num: number): string {
   if (isNaN(num) || !isFinite(num)) return '0';
+  if (Math.abs(num) >= 1e21) return num.toString();
   const isNegative = num < 0;
-  const absVal = Math.abs(Math.round(num * 100) / 100);
-  const parts = absVal.toString().split('.');
+  const rounded = Math.abs(Math.round(num * 100) / 100);
+  const fixedStr = rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(2).replace(/\.?0+$/, '');
+  const parts = fixedStr.split('.');
   const integerPart = parts[0];
   const decimalPart = parts[1] ? `.${parts[1]}` : '';
 
@@ -17,7 +19,7 @@ export function formatIndianNumber(num: number): string {
   const lastThree = integerPart.substring(integerPart.length - 3);
   const otherNumbers = integerPart.substring(0, integerPart.length - 3);
   const formattedOther = otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ',');
-  
+
   return (isNegative ? '-' : '') + formattedOther + ',' + lastThree + decimalPart;
 }
 

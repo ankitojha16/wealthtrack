@@ -84,7 +84,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
                     <div className="flex items-center gap-1 shrink-0 ml-4">
                       {item.keys.map((k, kIdx) => (
                         <React.Fragment key={kIdx}>
-                          <kbd className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                          <kbd className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200">
                             {k}
                           </kbd>
                           {kIdx < item.keys.length - 1 && (

@@ -31,6 +31,7 @@ import {
   getActiveUser,
   listRecords,
   upsertRecord,
+  upsertRecords,
   deleteRecord,
   signInWithPassword,
   signUpWithEmail as repoSignUpWithEmail,
@@ -47,6 +48,7 @@ interface FinanceContextType {
   retrySync: () => Promise<void>;
   continueAsGuest: (withSampleData?: boolean) => Promise<boolean>;
   loadSampleData: () => Promise<void>;
+  importAllBackup: (payload: db.ExportPayload) => Promise<void>;
   transactions: Transaction[];
   budgets: CategoryBudget[];
   investments: Investment[];
@@ -134,6 +136,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const refreshingPromiseRef = React.useRef<Promise<void> | null>(null);
   const lastLoadedUserIdRef = React.useRef<string | null | undefined>(undefined);
+  const investmentsRef = React.useRef<Investment[]>(investments);
+  const goalsRef = React.useRef<Goal[]>(goals);
+  const loansRef = React.useRef<Loan[]>(loans);
+  const settingsRef = React.useRef<UserSettings>(settings);
+
+  investmentsRef.current = investments;
+  goalsRef.current = goals;
+  loansRef.current = loans;
+  settingsRef.current = settings;
 
   useEffect(() => {
     if (settings?.currencySymbol || settings?.numberFormat) {
@@ -172,14 +183,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const userId = isUserCloudSync ? activeUser!.id : null;
 
         const [
-          loadedTx,
-          loadedBudgets,
-          loadedInv,
-          loadedGoals,
-          loadedLoans,
-          loadedAssets,
-          loadedLiabilities,
-          loadedSnapshots,
+          initialTx,
+          initialBudgets,
+          initialInv,
+          initialGoals,
+          initialLoans,
+          initialAssets,
+          initialLiabilities,
+          initialSnapshots,
           loadedSettings,
         ] = await Promise.all([
           userId ? listRecords<Transaction>('transactions', userId) : db.getTransactions(),
@@ -198,37 +209,77 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             : db.getSettings(),
         ]);
 
+        let loadedTx = initialTx;
+        let loadedBudgets = initialBudgets;
+        let loadedInv = initialInv;
+        let loadedGoals = initialGoals;
+        let loadedLoans = initialLoans;
+        let loadedAssets = initialAssets;
+        let loadedLiabilities = initialLiabilities;
+        let loadedSnapshots = initialSnapshots;
+
         // Priority 1: Preserve local financial records and migrate to cloud on first Supabase login
         if (userId && !isLocalMigrationCompleted(userId) && (loadedTx?.length === 0 && loadedInv?.length === 0)) {
           try {
-            const localTxs = await db.getTransactions();
-            const localBudgets = await db.getBudgets();
-            const localInvs = await db.getInvestments();
-            const localGoals = await db.getGoals();
-            const localLoans = await db.getLoans();
-            const localAssets = await db.getAssets();
-            const localLiabilities = await db.getLiabilities();
+            const [
+              localTxs,
+              localBudgets,
+              localInvs,
+              localGoals,
+              localLoans,
+              localAssets,
+              localLiabilities,
+              localSnapshots,
+            ] = await Promise.all([
+              db.getTransactions(),
+              db.getBudgets(),
+              db.getInvestments(),
+              db.getGoals(),
+              db.getLoans(),
+              db.getAssets(),
+              db.getLiabilities(),
+              db.getSnapshots(),
+            ]);
 
-            for (const tx of localTxs) {
-              await upsertRecord('transactions', { ...tx, user_id: userId }, userId).catch(() => {});
-            }
-            for (const b of localBudgets) {
-              await upsertRecord('budgets', { ...b, user_id: userId }, userId).catch(() => {});
-            }
-            for (const inv of localInvs) {
-              await upsertRecord('investments', { ...inv, user_id: userId }, userId).catch(() => {});
-            }
-            for (const g of localGoals) {
-              await upsertRecord('goals', { ...g, user_id: userId }, userId).catch(() => {});
-            }
-            for (const l of localLoans) {
-              await upsertRecord('loans', { ...l, user_id: userId }, userId).catch(() => {});
-            }
-            for (const a of localAssets) {
-              await upsertRecord('assets', { ...a, user_id: userId }, userId).catch(() => {});
-            }
-            for (const li of localLiabilities) {
-              await upsertRecord('liabilities', { ...li, user_id: userId }, userId).catch(() => {});
+            const hasLocalData =
+              localTxs.length > 0 ||
+              localBudgets.length > 0 ||
+              localInvs.length > 0 ||
+              localGoals.length > 0 ||
+              localLoans.length > 0 ||
+              localAssets.length > 0 ||
+              localLiabilities.length > 0 ||
+              localSnapshots.length > 0;
+
+            if (hasLocalData) {
+              const [
+                migratedTx,
+                migratedBudgets,
+                migratedInv,
+                migratedGoals,
+                migratedLoans,
+                migratedAssets,
+                migratedLiabilities,
+                migratedSnapshots,
+              ] = await Promise.all([
+                localTxs.length ? upsertRecords('transactions', localTxs, userId) : Promise.resolve(loadedTx),
+                localBudgets.length ? upsertRecords('budgets', localBudgets, userId) : Promise.resolve(loadedBudgets),
+                localInvs.length ? upsertRecords('investments', localInvs, userId) : Promise.resolve(loadedInv),
+                localGoals.length ? upsertRecords('goals', localGoals, userId) : Promise.resolve(loadedGoals),
+                localLoans.length ? upsertRecords('loans', localLoans, userId) : Promise.resolve(loadedLoans),
+                localAssets.length ? upsertRecords('assets', localAssets, userId) : Promise.resolve(loadedAssets),
+                localLiabilities.length ? upsertRecords('liabilities', localLiabilities, userId) : Promise.resolve(loadedLiabilities),
+                localSnapshots.length ? upsertRecords('snapshots', localSnapshots, userId) : Promise.resolve(loadedSnapshots),
+              ]);
+
+              loadedTx = migratedTx;
+              loadedBudgets = migratedBudgets;
+              loadedInv = migratedInv;
+              loadedGoals = migratedGoals;
+              loadedLoans = migratedLoans;
+              loadedAssets = migratedAssets;
+              loadedLiabilities = migratedLiabilities;
+              loadedSnapshots = migratedSnapshots;
             }
             markLocalMigrationCompleted(userId);
           } catch (migrationErr) {
@@ -280,8 +331,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event: string, session) => {
       const newUserId = session?.user?.id ?? null;
-      // Priority 5: Deduplicate initial authentication refreshes
-      if (lastLoadedUserIdRef.current === newUserId && authReady) {
+      // Wait for any in-flight refresh to finish before comparing user IDs
+      if (refreshingPromiseRef.current) {
+        await refreshingPromiseRef.current.catch(() => {});
+      }
+      if (lastLoadedUserIdRef.current === newUserId) {
         return;
       }
       const newUser = session?.user ? { id: session.user.id, email: session.user.email ?? null } : null;
@@ -290,7 +344,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => subscription.unsubscribe();
-  }, [refreshData, authReady]);
+  }, [refreshData]);
 
   // Handle dark/light theme class on document element
   useEffect(() => {
@@ -323,6 +377,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       root.classList.toggle('dark', shouldUseDark);
       root.style.setProperty('--wealthtrack-accent', accentMap[accentKey as keyof typeof accentMap]);
       root.style.setProperty('--wealthtrack-accent-soft', `${accentMap[accentKey as keyof typeof accentMap]}22`);
+      try {
+        window.localStorage.setItem('wealthtrack_theme', settings.theme || 'system');
+      } catch {
+        // Ignore storage errors
+      }
     };
 
     applyTheme();
@@ -429,7 +488,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       monthlyIncome,
       monthlyExpenses,
       totalMonthlyEmi,
-      liquidAssets: liquidAssets > 0 ? liquidAssets : totalAssets * 0.2, // fallback approximation if not categorized
+      liquidAssets,
       totalAssets,
       totalLiabilities,
       totalInvestments: totalInvestmentValue,
@@ -508,18 +567,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }));
 
     if (isCloudSync && user?.id) {
-      const results: Transaction[] = [];
-      for (const item of createdList) {
-        const saved = await upsertRecord<Transaction & { user_id: string }>('transactions', { ...item, user_id: user.id }, user.id);
-        results.push(saved);
-      }
+      const results = await upsertRecords<Transaction & { user_id: string }>(
+        'transactions',
+        createdList.map((item) => ({ ...item, user_id: user.id! })),
+        user.id
+      );
       setTransactions((prev) => [...results, ...prev]);
       return results;
     }
 
-    for (const item of createdList) {
-      await db.saveTransaction(item);
-    }
+    await db.saveTransactionsBulk(createdList);
     setTransactions((prev) => [...createdList, ...prev]);
     return createdList;
   }, [isCloudSync, user?.id]);
@@ -611,8 +668,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [isCloudSync, user?.id]);
 
   const updateInvestmentCurrentValue = useCallback(async (id: string, currentValue: number) => {
-    const target = investments.find((i) => i.id === id);
-    if (!target) return;
+    const target = investmentsRef.current.find((i) => i.id === id);
+    if (!target || !Number.isFinite(currentValue) || currentValue < 0) return;
     const updated: Investment = {
       ...target,
       currentValue,
@@ -625,7 +682,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
     await db.saveInvestment(updated);
     setInvestments((prev) => prev.map((i) => (i.id === id ? updated : i)));
-  }, [investments, isCloudSync, user?.id]);
+  }, [isCloudSync, user?.id]);
 
   const removeInvestment = useCallback(async (id: string) => {
     if (isCloudSync && user?.id) {
@@ -668,8 +725,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [isCloudSync, user?.id]);
 
   const contributeToGoal = useCallback(async (id: string, amount: number) => {
-    const target = goals.find((g) => g.id === id);
-    if (!target) return;
+    const target = goalsRef.current.find((g) => g.id === id);
+    if (!target || !Number.isFinite(amount) || amount <= 0) return;
     const updated: Goal = {
       ...target,
       currentAmount: Math.min(target.targetAmount, target.currentAmount + amount),
@@ -682,7 +739,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
     await db.saveGoal(updated);
     setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
-  }, [goals, isCloudSync, user?.id]);
+  }, [isCloudSync, user?.id]);
 
   const removeGoal = useCallback(async (id: string) => {
     if (isCloudSync && user?.id) {
@@ -725,7 +782,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [isCloudSync, user?.id]);
 
   const payLoanEmi = useCallback(async (id: string) => {
-    const target = loans.find((l) => l.id === id);
+    const target = loansRef.current.find((l) => l.id === id);
     if (!target || target.outstandingAmount <= 0 || target.emisRemaining <= 0) return;
     const monthlyRate = (target.interestRate ?? 0) / (12 * 100);
     const interest = target.outstandingAmount * monthlyRate;
@@ -733,7 +790,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     const newOutstanding = Math.max(0, target.outstandingAmount - principalPaid);
     const newRemaining = Math.max(0, target.emisRemaining - 1);
 
-    // Advance next EMI date by 1 month if present and installments remain
+    // Advance next EMI date by 1 month, clamping day to target month length (e.g. Jan 31 -> Feb 28/29)
     let nextDate = target.nextEmiDate;
     if (nextDate && newRemaining > 0) {
       const parts = nextDate.split('-');
@@ -741,7 +798,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const y = parseInt(parts[0], 10);
         const m = parseInt(parts[1], 10);
         const d = parseInt(parts[2], 10);
-        const nextMonthDate = new Date(y, m, d); // In JS Date constructor, month index m is next month
+        const lastDayOfTargetMonth = new Date(y, m + 1, 0).getDate();
+        const nextMonthDate = new Date(y, m, Math.min(d, lastDayOfTargetMonth));
         const ny = nextMonthDate.getFullYear();
         const nm = String(nextMonthDate.getMonth() + 1).padStart(2, '0');
         const nd = String(nextMonthDate.getDate()).padStart(2, '0');
@@ -765,7 +823,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
     await db.saveLoan(updated);
     setLoans((prev) => prev.map((l) => (l.id === id ? updated : l)));
-  }, [loans, isCloudSync, user?.id]);
+  }, [isCloudSync, user?.id]);
 
   const removeLoan = useCallback(async (id: string) => {
     if (isCloudSync && user?.id) {
@@ -862,7 +920,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [isCloudSync, user?.id]);
 
   const updateSettings = useCallback(async (newSettings: Partial<UserSettings>) => {
-    const updated: UserSettings = { ...settings, ...newSettings };
+    const updated: UserSettings = { ...settingsRef.current, ...newSettings };
     if (isCloudSync && user?.id) {
       await upsertRecord<{ key: string; value: UserSettings; user_id: string }>('app_settings', {
         key: 'app_settings',
@@ -874,7 +932,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
     await db.saveSettings(updated);
     setSettings(updated);
-  }, [settings, isCloudSync, user?.id]);
+  }, [isCloudSync, user?.id]);
 
   const signInWithEmail = useCallback(async (email: string, password: string): Promise<AuthUser | null> => {
     if (!hasSupabaseConfig()) {
@@ -925,7 +983,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch (err: any) {
-      if (err?.message && !err.message.includes('fetch failed')) {
+      const msg = typeof err?.message === 'string' ? err.message : '';
+      const isNetworkError =
+        err instanceof TypeError || /failed to fetch|load failed|networkerror|fetch failed/i.test(msg);
+      if (msg && !isNetworkError) {
         throw err;
       }
       // Fallback to client-side Supabase auth signup
@@ -945,51 +1006,35 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     const userId = isUserCloudSync ? targetUser!.id : null;
 
     if (userId) {
-      for (const t of sample.transactions) {
-        await upsertRecord('transactions', { ...t, user_id: userId }, userId).catch(() => {});
-      }
-      for (const b of sample.budgets) {
+      const budgetRows = sample.budgets.map((b) => {
         const safeKey = b.category.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-        await upsertRecord('budgets', { id: `b_${userId}_${safeKey}`, user_id: userId, category: b.category, monthlyLimit: b.monthlyLimit }, userId).catch(() => {});
-      }
-      for (const inv of sample.investments) {
-        await upsertRecord('investments', { ...inv, user_id: userId }, userId).catch(() => {});
-      }
-      for (const g of sample.goals) {
-        await upsertRecord('goals', { ...g, user_id: userId }, userId).catch(() => {});
-      }
-      for (const l of sample.loans) {
-        await upsertRecord('loans', { ...l, user_id: userId }, userId).catch(() => {});
-      }
-      for (const a of sample.assets) {
-        await upsertRecord('assets', { ...a, user_id: userId }, userId).catch(() => {});
-      }
-      for (const s of sample.snapshots) {
-        await upsertRecord('snapshots', { ...s, user_id: userId }, userId).catch(() => {});
-      }
+        return {
+          id: `b_${userId}_${safeKey}`,
+          user_id: userId,
+          category: b.category,
+          monthlyLimit: b.monthlyLimit,
+        };
+      });
+      await Promise.all([
+        upsertRecords('transactions', sample.transactions, userId),
+        upsertRecords('budgets', budgetRows, userId),
+        upsertRecords('investments', sample.investments, userId),
+        upsertRecords('goals', sample.goals, userId),
+        upsertRecords('loans', sample.loans, userId),
+        upsertRecords('assets', sample.assets, userId),
+        upsertRecords('snapshots', sample.snapshots, userId),
+      ]);
     } else {
       await db.clearAllData();
-      for (const t of sample.transactions) {
-        await db.saveTransaction(t);
-      }
-      for (const b of sample.budgets) {
-        await db.saveBudget(b);
-      }
-      for (const inv of sample.investments) {
-        await db.saveInvestment(inv);
-      }
-      for (const g of sample.goals) {
-        await db.saveGoal(g);
-      }
-      for (const l of sample.loans) {
-        await db.saveLoan(l);
-      }
-      for (const a of sample.assets) {
-        await db.saveAsset(a);
-      }
-      for (const s of sample.snapshots) {
-        await db.saveSnapshot(s);
-      }
+      await Promise.all([
+        db.saveTransactionsBulk(sample.transactions),
+        db.saveBudgetsBulk(sample.budgets),
+        db.saveInvestmentsBulk(sample.investments),
+        db.saveGoalsBulk(sample.goals),
+        db.saveLoansBulk(sample.loans),
+        db.saveAssetsBulk(sample.assets),
+        db.saveSnapshotsBulk(sample.snapshots),
+      ]);
     }
     await refreshData();
   }, [refreshData]);
@@ -997,6 +1042,61 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const loadSampleData = useCallback(async (): Promise<void> => {
     await loadSampleDataInternal(user);
   }, [loadSampleDataInternal, user]);
+
+  const importAllBackup = useCallback(async (payload: db.ExportPayload): Promise<void> => {
+    await db.importAllData(payload);
+
+    const backup = payload.data;
+    if (isCloudSync && user?.id && backup) {
+      const userId = user.id;
+      const tasks: Promise<unknown>[] = [];
+      if (backup.transactions?.length) {
+        tasks.push(upsertRecords('transactions', backup.transactions, userId));
+      }
+      if (backup.budgets?.length) {
+        const budgetRows = backup.budgets.map((b) => {
+          const safeKey = b.category.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+          return {
+            id: `b_${userId}_${safeKey}`,
+            user_id: userId,
+            category: b.category,
+            monthlyLimit: b.monthlyLimit,
+          };
+        });
+        tasks.push(upsertRecords('budgets', budgetRows, userId));
+      }
+      if (backup.investments?.length) {
+        tasks.push(upsertRecords('investments', backup.investments, userId));
+      }
+      if (backup.goals?.length) {
+        tasks.push(upsertRecords('goals', backup.goals, userId));
+      }
+      if (backup.loans?.length) {
+        tasks.push(upsertRecords('loans', backup.loans, userId));
+      }
+      if (backup.assets?.length) {
+        tasks.push(upsertRecords('assets', backup.assets, userId));
+      }
+      if (backup.liabilities?.length) {
+        tasks.push(upsertRecords('liabilities', backup.liabilities, userId));
+      }
+      if (backup.snapshots?.length) {
+        tasks.push(upsertRecords('snapshots', backup.snapshots, userId));
+      }
+      if (backup.settings) {
+        tasks.push(
+          upsertRecord<{ key: string; value: UserSettings; user_id: string }>(
+            'app_settings',
+            { key: 'app_settings', value: backup.settings, user_id: userId },
+            userId
+          )
+        );
+      }
+      await Promise.all(tasks);
+    }
+
+    await refreshData();
+  }, [isCloudSync, user?.id, refreshData]);
 
   const continueAsGuest = useCallback(async (withSampleData?: boolean): Promise<boolean> => {
     const guest = createGuestSession();
@@ -1028,18 +1128,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const response = await fetch('/api/auth/reset-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, favoriteFruit, newPassword }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Unable to reset password.');
-
-    const userRecord = await signInWithPassword(email, newPassword);
-    if (!userRecord) throw new Error('Password changed, but automatic sign-in failed. Please log in.');
-    setUser({ id: userRecord.id, email: userRecord.email ?? null });
-    await refreshData();
+    throw new Error('Please use the email recovery link flow to reset your password.');
   }, [refreshData]);
 
   const signOutUser = useCallback(async () => {
@@ -1066,6 +1155,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       retrySync,
       continueAsGuest,
       loadSampleData,
+      importAllBackup,
       transactions,
       budgets,
       investments,
@@ -1129,6 +1219,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       retrySync,
       continueAsGuest,
       loadSampleData,
+      importAllBackup,
       transactions,
       budgets,
       investments,

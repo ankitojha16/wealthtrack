@@ -1,35 +1,41 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { calculateFIRE } from '@/lib/calculations';
-import { formatCurrency, formatPercent } from '@/lib/formatters';
+import { formatCurrency } from '@/lib/formatters';
 import Link from 'next/link';
 import {
   Flame,
   Sparkles,
   ArrowLeft,
-  Calendar,
-  Clock,
-  TrendingUp,
-  ShieldCheck,
   CheckCircle2,
-  DollarSign,
-  ChevronRight,
+  TrendingUp,
 } from 'lucide-react';
 
 export default function FireSimulatorPage() {
-  const { netWorth, monthlyExpenses, monthlySavings, settings } = useFinance();
+  const { netWorth, monthlyExpenses, monthlySavings, settings, loading } = useFinance();
 
-  // Inputs initialized with real user data if present
   const [currentAge, setCurrentAge] = useState<number>(28);
   const [retirementAge, setRetirementAge] = useState<number>(45);
-  const [currentNetWorthInput, setCurrentNetWorthInput] = useState<number>(Math.max(0, netWorth || 1000000));
-  const [monthlyExpenseInput, setMonthlyExpenseInput] = useState<number>(Math.max(10000, monthlyExpenses || 50000));
-  const [monthlySavingsInput, setMonthlySavingsInput] = useState<number>(Math.max(5000, monthlySavings || 35000));
+  const [currentNetWorthInput, setCurrentNetWorthInput] = useState<number>(1000000);
+  const [monthlyExpenseInput, setMonthlyExpenseInput] = useState<number>(50000);
+  const [monthlySavingsInput, setMonthlySavingsInput] = useState<number>(35000);
   const [expectedReturn, setExpectedReturn] = useState<number>(12);
   const [inflationRate, setInflationRate] = useState<number>(6);
   const [safeWithdrawalRate, setSafeWithdrawalRate] = useState<number>(4);
+
+  const hasHydratedRef = useRef(false);
+  const hasEditedFinancialsRef = useRef(false);
+
+  useEffect(() => {
+    if (!loading && !hasHydratedRef.current && !hasEditedFinancialsRef.current) {
+      hasHydratedRef.current = true;
+      if (netWorth > 0) setCurrentNetWorthInput(Math.round(netWorth));
+      if (monthlyExpenses > 0) setMonthlyExpenseInput(Math.max(1000, Math.round(monthlyExpenses)));
+      if (monthlySavings > 0) setMonthlySavingsInput(Math.round(monthlySavings));
+    }
+  }, [loading, netWorth, monthlyExpenses, monthlySavings]);
 
   const fireData = useMemo(() => {
     return calculateFIRE(
@@ -53,8 +59,8 @@ export default function FireSimulatorPage() {
     safeWithdrawalRate,
   ]);
 
-  const fireYear = new Date().getFullYear() + fireData.yearsToFire;
-  const fireAge = currentAge + fireData.yearsToFire;
+  const fireYear = fireData.fireReached ? new Date().getFullYear() + fireData.yearsToFire : null;
+  const fireAge = fireData.fireReached ? currentAge + fireData.yearsToFire : null;
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-fade-in">
@@ -99,7 +105,7 @@ export default function FireSimulatorPage() {
 
       {/* Target Numbers Overview Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-3xl bg-linear-to-br from-amber-500/10 to-orange-500/10 border border-amber-200/80 dark:border-amber-900/50 space-y-1">
+        <div className="p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 to-orange-500/10 border border-amber-200/80 dark:border-amber-900/50 space-y-1">
           <span className="text-[10px] uppercase font-bold tracking-wider text-amber-700 dark:text-amber-400 block">
             Target FIRE Number
           </span>
@@ -111,15 +117,17 @@ export default function FireSimulatorPage() {
           </span>
         </div>
 
-        <div className="p-5 rounded-3xl bg-linear-to-br from-sky-500/10 to-indigo-500/10 border border-sky-200/80 dark:border-sky-900/50 space-y-1">
+        <div className="p-5 rounded-3xl bg-gradient-to-br from-sky-500/10 to-indigo-500/10 border border-sky-200/80 dark:border-sky-900/50 space-y-1">
           <span className="text-[10px] uppercase font-bold tracking-wider text-sky-700 dark:text-sky-400 block">
             Years to Financial Freedom
           </span>
           <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-            {fireData.yearsToFire} Years
+            {fireData.fireReached ? `${fireData.yearsToFire} Years` : '50+ Years'}
           </span>
           <span className="text-[11px] text-slate-500 block">
-            Estimated Year: {fireYear} (Age {fireAge})
+            {fireData.fireReached && fireYear !== null && fireAge !== null
+              ? `Estimated Year: ${fireYear} (Age ${fireAge})`
+              : 'Increase monthly savings or expected return'}
           </span>
         </div>
 
@@ -158,24 +166,30 @@ export default function FireSimulatorPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {/* Age Inputs */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="fire-current-age" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Current Age: <span className="text-sky-600 dark:text-sky-400">{currentAge}</span>
             </label>
             <input
+              id="fire-current-age"
               type="range"
               min="18"
               max="70"
               value={currentAge}
-              onChange={(e) => setCurrentAge(parseInt(e.target.value, 10))}
+              onChange={(e) => {
+                const nextAge = parseInt(e.target.value, 10);
+                setCurrentAge(nextAge);
+                setRetirementAge((prev) => Math.max(prev, nextAge));
+              }}
               className="w-full accent-sky-600"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="fire-retirement-age" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Target Retirement Age: <span className="text-sky-600 dark:text-sky-400">{retirementAge}</span>
             </label>
             <input
+              id="fire-retirement-age"
               type="range"
               min={currentAge}
               max="80"
@@ -186,43 +200,55 @@ export default function FireSimulatorPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="fire-net-worth" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Current Net Worth ({settings.currencySymbol || '₹'})
             </label>
             <input
+              id="fire-net-worth"
               type="number"
               min="0"
               step="50000"
               value={currentNetWorthInput}
-              onChange={(e) => setCurrentNetWorthInput(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                hasEditedFinancialsRef.current = true;
+                setCurrentNetWorthInput(parseFloat(e.target.value) || 0);
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-bold text-xs"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="fire-expenses" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Monthly Living Expenses ({settings.currencySymbol || '₹'})
             </label>
             <input
+              id="fire-expenses"
               type="number"
               min="1000"
               step="5000"
               value={monthlyExpenseInput}
-              onChange={(e) => setMonthlyExpenseInput(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                hasEditedFinancialsRef.current = true;
+                setMonthlyExpenseInput(parseFloat(e.target.value) || 0);
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-bold text-xs"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="fire-savings" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Monthly Investment Savings ({settings.currencySymbol || '₹'})
             </label>
             <input
+              id="fire-savings"
               type="number"
               min="0"
               step="5000"
               value={monthlySavingsInput}
-              onChange={(e) => setMonthlySavingsInput(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                hasEditedFinancialsRef.current = true;
+                setMonthlySavingsInput(parseFloat(e.target.value) || 0);
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 font-bold text-xs"
             />
           </div>

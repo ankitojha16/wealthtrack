@@ -4,8 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Investment } from '@/types';
 import { getCurrentDateString, formatCurrency, formatPercent } from '@/lib/formatters';
+import { useFinance } from '@/lib/context/FinanceContext';
 import { searchStocks, fetchStockQuote, StockSearchResult } from '@/lib/stocks';
-import { Search, TrendingUp, AlertCircle, Info, Sparkles, Building2 } from 'lucide-react';
+import { Search, Sparkles } from 'lucide-react';
 
 interface StockModalProps {
   isOpen: boolean;
@@ -20,6 +21,9 @@ export const StockModal: React.FC<StockModalProps> = ({
   onSave,
   initialData,
 }) => {
+  const { settings } = useFinance();
+  const currency = settings.currencySymbol || '₹';
+
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<StockSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -33,7 +37,7 @@ export const StockModal: React.FC<StockModalProps> = ({
   const [quantity, setQuantity] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('');
   const [currentPrice, setCurrentPrice] = useState('');
-  const [purchaseDate] = useState(getCurrentDateString());
+  const [purchaseDate, setPurchaseDate] = useState(getCurrentDateString());
 
   const [quoteStatus, setQuoteStatus] = useState<'idle' | 'loading' | 'success' | 'unavailable'>('idle');
   const [apiProvider, setApiProvider] = useState('Stock Market API');
@@ -50,6 +54,7 @@ export const StockModal: React.FC<StockModalProps> = ({
       setQuantity(initialData.quantity?.toString() || '');
       setPurchasePrice(initialData.purchasePrice?.toString() || '');
       setCurrentPrice(initialData.currentPrice?.toString() || '');
+      setPurchaseDate(initialData.investmentDate || getCurrentDateString());
       setQuoteStatus(initialData.apiStatus === 'success' ? 'success' : 'idle');
     } else {
       setSelectedStock(null);
@@ -58,6 +63,7 @@ export const StockModal: React.FC<StockModalProps> = ({
       setQuantity('');
       setPurchasePrice('');
       setCurrentPrice('');
+      setPurchaseDate(getCurrentDateString());
       setQuoteStatus('idle');
     }
     setError('');
@@ -197,7 +203,7 @@ export const StockModal: React.FC<StockModalProps> = ({
         </div>
       }
     >
-      <form id="stock-form" onSubmit={(e) => e.preventDefault()} className="space-y-4">
+      <form id="stock-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-600 dark:text-rose-400">
             {error}
@@ -288,7 +294,7 @@ export const StockModal: React.FC<StockModalProps> = ({
                   <Sparkles className="w-3.5 h-3.5" />
                   Live price available
                 </span>
-                <span className="font-bold text-slate-900 dark:text-white">₹{Number(currentPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                <span className="font-bold text-slate-900 dark:text-white">{currency}{Number(currentPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
               </div>
             ) : quoteStatus === 'loading' ? (
               <span className="text-sky-600 animate-pulse font-semibold">Fetching live market price...</span>
@@ -320,7 +326,7 @@ export const StockModal: React.FC<StockModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Purchase Price (₹) <span className="text-rose-500">*</span>
+              Purchase Price ({currency}) <span className="text-rose-500">*</span>
             </label>
             <input
               type="number"

@@ -1,4 +1,9 @@
 import type { FinancialHealthBreakdown, Transaction, Goal, Loan } from '../../types/index.ts';
+import { parseDateSafe } from '../formatters/index.ts';
+
+function isFinitePositive(...values: number[]): boolean {
+  return values.every((v) => Number.isFinite(v) && v > 0);
+}
 
 /**
  * 1. EMI Calculator
@@ -10,33 +15,49 @@ export function calculateEMI(principal: number, annualRate: number, tenureMonths
   totalPayment: number;
   breakdown: { month: number; principal: number; interest: number; balance: number }[];
 } {
-  if (principal <= 0 || tenureMonths <= 0) {
+  if (!isFinitePositive(principal, tenureMonths) || !Number.isFinite(annualRate)) {
     return { monthlyEmi: 0, totalInterest: 0, totalPayment: 0, breakdown: [] };
   }
 
+  const maxMonths = Math.min(Math.round(tenureMonths), 600);
+
   if (annualRate <= 0) {
-    const monthlyEmi = principal / tenureMonths;
+    const rawMonthlyEmi = principal / tenureMonths;
+    const breakdown: { month: number; principal: number; interest: number; balance: number }[] = [];
+    let balance = principal;
+    for (let m = 1; m <= maxMonths; m++) {
+      const paid = Math.min(balance, rawMonthlyEmi);
+      balance = Math.max(0, balance - paid);
+      if (balance < 0.01) balance = 0;
+      breakdown.push({
+        month: m,
+        principal: Math.round(paid * 100) / 100,
+        interest: 0,
+        balance: Math.round(balance * 100) / 100,
+      });
+    }
     return {
-      monthlyEmi,
+      monthlyEmi: Math.round(rawMonthlyEmi),
       totalInterest: 0,
-      totalPayment: principal,
-      breakdown: [],
+      totalPayment: Math.round(principal),
+      breakdown,
     };
   }
 
   const monthlyRate = annualRate / (12 * 100);
   const factor = Math.pow(1 + monthlyRate, tenureMonths);
-  const monthlyEmi = (principal * monthlyRate * factor) / (factor - 1);
+  const monthlyEmi = Number.isFinite(factor)
+    ? (principal * monthlyRate * factor) / (factor - 1)
+    : principal * monthlyRate;
   const totalPayment = monthlyEmi * tenureMonths;
-  const totalInterest = totalPayment - principal;
+  const totalInterest = Math.max(0, totalPayment - principal);
 
   // Generate complete amortization schedule breakdown (capped at 600 months / 50 years)
   const breakdown: { month: number; principal: number; interest: number; balance: number }[] = [];
   let balance = principal;
-  const maxMonths = Math.min(tenureMonths, 600);
   for (let m = 1; m <= maxMonths; m++) {
     const interestForMonth = balance * monthlyRate;
-    const principalForMonth = monthlyEmi - interestForMonth;
+    const principalForMonth = Math.min(balance, Math.max(0, monthlyEmi - interestForMonth));
     balance = Math.max(0, balance - principalForMonth);
     if (balance < 0.01) balance = 0;
     breakdown.push({
@@ -65,12 +86,12 @@ export function calculateSIP(monthlyInvestment: number, expectedReturnRate: numb
   totalValue: number;
   yearlyData: { year: number; invested: number; totalValue: number }[];
 } {
-  if (monthlyInvestment <= 0 || tenureYears <= 0) {
+  if (!isFinitePositive(monthlyInvestment, tenureYears) || !Number.isFinite(expectedReturnRate)) {
     return { totalInvested: 0, estimatedReturns: 0, totalValue: 0, yearlyData: [] };
   }
 
-  const months = tenureYears * 12;
-  const i = expectedReturnRate / (12 * 100);
+  const months = Math.round(tenureYears * 12);
+  const i = Math.max(0, expectedReturnRate) / (12 * 100);
   const totalInvested = monthlyInvestment * months;
 
   let totalValue = 0;
@@ -84,8 +105,9 @@ export function calculateSIP(monthlyInvestment: number, expectedReturnRate: numb
 
   // Yearly projection
   const yearlyData: { year: number; invested: number; totalValue: number }[] = [];
-  for (let y = 1; y <= tenureYears; y++) {
-    const yMonths = y * 12;
+  const fullYears = Math.ceil(tenureYears);
+  for (let y = 1; y <= fullYears; y++) {
+    const yMonths = Math.min(months, y * 12);
     const yInvested = monthlyInvestment * yMonths;
     const yVal = i === 0 ? yInvested : monthlyInvestment * ((Math.pow(1 + i, yMonths) - 1) / i) * (1 + i);
     yearlyData.push({
@@ -113,20 +135,22 @@ export function calculateLumpsum(investmentAmount: number, expectedReturnRate: n
   totalValue: number;
   yearlyData: { year: number; invested: number; totalValue: number }[];
 } {
-  if (investmentAmount <= 0 || tenureYears <= 0) {
+  if (!isFinitePositive(investmentAmount, tenureYears) || !Number.isFinite(expectedReturnRate)) {
     return { totalInvested: 0, estimatedReturns: 0, totalValue: 0, yearlyData: [] };
   }
 
-  const r = expectedReturnRate / 100;
+  const r = Math.max(-0.99, expectedReturnRate / 100);
   const totalValue = investmentAmount * Math.pow(1 + r, tenureYears);
   const estimatedReturns = Math.max(0, totalValue - investmentAmount);
 
   const yearlyData: { year: number; invested: number; totalValue: number }[] = [];
-  for (let y = 1; y <= tenureYears; y++) {
+  const fullYears = Math.ceil(tenureYears);
+  for (let y = 1; y <= fullYears; y++) {
+    const t = Math.min(tenureYears, y);
     yearlyData.push({
       year: y,
       invested: Math.round(investmentAmount),
-      totalValue: Math.round(investmentAmount * Math.pow(1 + r, y)),
+      totalValue: Math.round(investmentAmount * Math.pow(1 + r, t)),
     });
   }
 
@@ -152,11 +176,11 @@ export function calculateCompoundInterest(
   totalInterest: number;
   futureValue: number;
 } {
-  if (principal <= 0 || years <= 0) {
+  if (!isFinitePositive(principal, years) || !Number.isFinite(annualRate)) {
     return { totalInvested: 0, totalInterest: 0, futureValue: 0 };
   }
 
-  const r = annualRate / 100;
+  const r = Math.max(0, annualRate) / 100;
   const n = compoundingFrequency;
   const futureValue = principal * Math.pow(1 + r / n, n * years);
   const totalInterest = futureValue - principal;
@@ -177,11 +201,11 @@ export function calculateSimpleInterest(principal: number, annualRate: number, y
   simpleInterest: number;
   totalAmount: number;
 } {
-  if (principal <= 0 || years <= 0) {
+  if (!isFinitePositive(principal, years) || !Number.isFinite(annualRate)) {
     return { totalInvested: 0, simpleInterest: 0, totalAmount: 0 };
   }
 
-  const simpleInterest = (principal * annualRate * years) / 100;
+  const simpleInterest = (principal * Math.max(0, annualRate) * years) / 100;
   const totalAmount = principal + simpleInterest;
 
   return {
@@ -226,23 +250,25 @@ export function calculateSWP({
   totalInterest: number;
   remainingValue: number;
 } {
-  if (initialCorpus <= 0 || monthlyWithdrawal <= 0 || years <= 0) {
+  if (!isFinitePositive(initialCorpus, monthlyWithdrawal, years) || !Number.isFinite(annualRate)) {
     return { initialCorpus: 0, totalWithdrawn: 0, totalInterest: 0, remainingValue: 0 };
   }
 
-  const months = years * 12;
-  const monthlyRate = annualRate / (12 * 100);
+  const months = Math.round(years * 12);
+  const monthlyRate = Math.max(0, annualRate) / (12 * 100);
   let balance = initialCorpus;
   let totalWithdrawn = 0;
   let totalInterest = 0;
 
   for (let i = 0; i < months; i++) {
+    if (balance <= 0) break;
     const interest = balance * monthlyRate;
     balance += interest;
     totalInterest += interest;
-    balance -= monthlyWithdrawal;
-    totalWithdrawn += monthlyWithdrawal;
-    if (balance < 0) balance = 0;
+    const actualWithdrawal = Math.min(balance, monthlyWithdrawal);
+    balance -= actualWithdrawal;
+    totalWithdrawn += actualWithdrawal;
+    if (balance < 0.01) balance = 0;
   }
 
   return {
@@ -261,16 +287,17 @@ export function calculateRD(monthlyDeposit: number, annualRate: number, months: 
   maturityValue: number;
   totalInterest: number;
 } {
-  if (monthlyDeposit <= 0 || months <= 0) {
+  if (!isFinitePositive(monthlyDeposit, months) || !Number.isFinite(annualRate)) {
     return { totalInvested: 0, maturityValue: 0, totalInterest: 0 };
   }
 
-  const totalInvested = monthlyDeposit * months;
-  const r = annualRate / (4 * 100); // quarterly rate
+  const safeMonths = Math.round(months);
+  const totalInvested = monthlyDeposit * safeMonths;
+  const r = Math.max(0, annualRate) / (4 * 100); // quarterly rate
   let maturityValue = 0;
 
-  for (let m = 0; m < months; m++) {
-    const quartersRemaining = (months - m) / 3;
+  for (let m = 0; m < safeMonths; m++) {
+    const quartersRemaining = (safeMonths - m) / 3;
     maturityValue += monthlyDeposit * Math.pow(1 + r, quartersRemaining);
   }
 
@@ -290,14 +317,19 @@ export function calculatePPF(annualDeposit: number, years: number = 15, annualRa
   totalInterest: number;
   yearlyBreakdown: { year: number; opening: number; deposited: number; interest: number; closing: number }[];
 } {
+  if (!isFinitePositive(annualDeposit, years) || !Number.isFinite(annualRate)) {
+    return { totalInvested: 0, maturityValue: 0, totalInterest: 0, yearlyBreakdown: [] };
+  }
+
   const deposit = Math.min(Math.max(500, annualDeposit), 150000);
+  const safeYears = Math.min(Math.round(years), 50);
   let balance = 0;
   const yearlyBreakdown: { year: number; opening: number; deposited: number; interest: number; closing: number }[] = [];
 
-  for (let y = 1; y <= years; y++) {
+  for (let y = 1; y <= safeYears; y++) {
     const opening = balance;
     balance += deposit;
-    const interest = balance * (annualRate / 100);
+    const interest = balance * (Math.max(0, annualRate) / 100);
     balance += interest;
     yearlyBreakdown.push({
       year: y,
@@ -308,7 +340,7 @@ export function calculatePPF(annualDeposit: number, years: number = 15, annualRa
     });
   }
 
-  const totalInvested = deposit * years;
+  const totalInvested = deposit * safeYears;
   const maturityValue = balance;
 
   return {
@@ -328,7 +360,7 @@ export function calculateCAGR(beginningValue: number, endingValue: number, tenur
   absoluteGain: number;
   absoluteReturnPercent: number;
 } {
-  if (beginningValue <= 0 || endingValue <= 0 || tenureYears <= 0) {
+  if (!isFinitePositive(beginningValue, endingValue, tenureYears)) {
     return { cagr: 0, absoluteGain: 0, absoluteReturnPercent: 0 };
   }
 
@@ -345,7 +377,7 @@ export function calculateCAGR(beginningValue: number, endingValue: number, tenur
 
 /**
  * 10. XIRR Calculator
- * Exact root finding using Newton-Raphson with bisection fallback.
+ * Exact root finding using Newton-Raphson with dynamic bisection fallback.
  */
 export function calculateXIRR(
   cashFlows: { amount: number; date: string }[]
@@ -353,20 +385,27 @@ export function calculateXIRR(
   xirr: number;
   status: 'converged' | 'failed';
 } {
-  if (cashFlows.length < 2) {
+  if (!Array.isArray(cashFlows) || cashFlows.length < 2) {
     return { xirr: 0, status: 'failed' };
   }
 
-  const hasNegative = cashFlows.some((c) => c.amount < 0);
-  const hasPositive = cashFlows.some((c) => c.amount > 0);
+  const validFlows = cashFlows.filter(
+    (cf) => Number.isFinite(cf.amount) && cf.amount !== 0 && !isNaN(parseDateSafe(cf.date).getTime())
+  );
+  if (validFlows.length < 2) {
+    return { xirr: 0, status: 'failed' };
+  }
+
+  const hasNegative = validFlows.some((c) => c.amount < 0);
+  const hasPositive = validFlows.some((c) => c.amount > 0);
   if (!hasNegative || !hasPositive) {
     return { xirr: 0, status: 'failed' };
   }
 
-  const d0 = new Date(cashFlows[0].date).getTime();
-  const flows = cashFlows.map((cf) => ({
+  const d0 = parseDateSafe(validFlows[0].date).getTime();
+  const flows = validFlows.map((cf) => ({
     amount: cf.amount,
-    dt: (new Date(cf.date).getTime() - d0) / (1000 * 60 * 60 * 24 * 365),
+    dt: (parseDateSafe(cf.date).getTime() - d0) / (1000 * 60 * 60 * 24 * 365),
   }));
 
   const f = (rate: number) => {
@@ -391,28 +430,34 @@ export function calculateXIRR(
   for (let i = 0; i < 100; i++) {
     const val = f(rate);
     const deriv = df(rate);
-    if (Math.abs(deriv) < 1e-12) break;
+    if (!Number.isFinite(val) || !Number.isFinite(deriv) || Math.abs(deriv) < 1e-12) break;
     const nextRate = rate - val / deriv;
-    if (Math.abs(nextRate - rate) < 1e-6) {
+    if (!Number.isFinite(nextRate)) break;
+    if (Math.abs(nextRate - rate) < 1e-6 && nextRate > -0.999) {
       rate = nextRate;
       converged = true;
       break;
     }
-    rate = nextRate;
-    if (rate <= -0.999) rate = -0.99;
+    rate = nextRate <= -0.999 ? -0.99 : nextRate;
   }
 
-  // Bisection fallback if not converged
+  // Dynamic bisection fallback if not converged
   if (!converged) {
     let low = -0.99;
     let high = 10.0;
     let fLow = f(low);
     let fHigh = f(high);
 
-    if (fLow * fHigh <= 0) {
-      for (let i = 0; i < 100; i++) {
+    while (Number.isFinite(fLow) && Number.isFinite(fHigh) && fLow * fHigh > 0 && high < 1e6) {
+      high *= 2;
+      fHigh = f(high);
+    }
+
+    if (Number.isFinite(fLow) && Number.isFinite(fHigh) && fLow * fHigh <= 0) {
+      for (let i = 0; i < 120; i++) {
         const mid = (low + high) / 2;
         const fMid = f(mid);
+        if (!Number.isFinite(fMid)) break;
         if (Math.abs(fMid) < 1e-6 || Math.abs(high - low) < 1e-6) {
           rate = mid;
           converged = true;
@@ -429,7 +474,7 @@ export function calculateXIRR(
     }
   }
 
-  if (converged && isFinite(rate) && !isNaN(rate)) {
+  if (converged && Number.isFinite(rate)) {
     return { xirr: Math.round(rate * 10000) / 100, status: 'converged' };
   }
 
@@ -448,11 +493,11 @@ export function calculateInflation(
   purchasingPower: number;
   increaseAmount: number;
 } {
-  if (currentAmount <= 0 || tenureYears <= 0) {
+  if (!isFinitePositive(currentAmount, tenureYears) || !Number.isFinite(inflationRate)) {
     return { futureCost: 0, purchasingPower: 0, increaseAmount: 0 };
   }
 
-  const r = inflationRate / 100;
+  const r = Math.max(-0.99, inflationRate / 100);
   const futureCost = currentAmount * Math.pow(1 + r, tenureYears);
   const purchasingPower = currentAmount / Math.pow(1 + r, tenureYears);
 
@@ -479,8 +524,9 @@ export function calculateLoanPrepayment(
   monthsReduced: number;
   originalEmi: number;
 } {
-  const orig = calculateEMI(principal, annualRate, tenureMonths);
-  if (orig.monthlyEmi === 0 || prepaymentAmount <= 0) {
+  const safeRate = Number.isFinite(annualRate) ? Math.max(0, annualRate) : 0;
+  const orig = calculateEMI(principal, safeRate, tenureMonths);
+  if (orig.monthlyEmi === 0 || !Number.isFinite(prepaymentAmount) || prepaymentAmount <= 0) {
     return {
       originalTotalInterest: orig.totalInterest,
       newTotalInterest: orig.totalInterest,
@@ -490,27 +536,36 @@ export function calculateLoanPrepayment(
     };
   }
 
-  const monthlyRate = annualRate / (12 * 100);
+  const monthlyRate = safeRate / (12 * 100);
+  const factor = monthlyRate > 0 ? Math.pow(1 + monthlyRate, tenureMonths) : 1;
+  const exactEmi = monthlyRate > 0 && Number.isFinite(factor)
+    ? (principal * monthlyRate * factor) / (factor - 1)
+    : principal / tenureMonths;
+  const targetMonth = Math.max(1, Math.round(Number.isFinite(prepaymentMonth) ? prepaymentMonth : 1));
+
   let balance = principal;
   let totalInterestNew = 0;
   let monthsCount = 0;
 
   while (balance > 0 && monthsCount < 600) {
     monthsCount++;
-    const interest = balance * monthlyRate;
-    totalInterestNew += interest;
-    const principalPaid = orig.monthlyEmi - interest;
-
-    if (monthsCount === prepaymentMonth) {
+    if (monthsCount === targetMonth) {
       balance = Math.max(0, balance - prepaymentAmount);
+      if (balance <= 0) {
+        monthsCount--;
+        break;
+      }
     }
 
+    const interest = balance * monthlyRate;
+    totalInterestNew += interest;
+    const principalPaid = Math.max(0, exactEmi - interest);
     balance = Math.max(0, balance - principalPaid);
-    if (balance <= 0) break;
+    if (balance < 0.01) break;
   }
 
   const interestSaved = Math.max(0, orig.totalInterest - totalInterestNew);
-  const monthsReduced = Math.max(0, tenureMonths - monthsCount);
+  const monthsReduced = Math.max(0, Math.round(tenureMonths) - monthsCount);
 
   return {
     originalTotalInterest: orig.totalInterest,
@@ -534,10 +589,17 @@ export function calculateSavings(
   totalInvested: number;
   futureCurrentSavingsValue: number;
 } {
-  const months = targetYears * 12;
-  const i = expectedReturnRate / (12 * 100);
-  const futureCurrentSavingsValue = currentSavings * Math.pow(1 + expectedReturnRate / 100, targetYears);
-  const remainingTarget = Math.max(0, targetAmount - futureCurrentSavingsValue);
+  if (!Number.isFinite(targetAmount) || !Number.isFinite(currentSavings) || !Number.isFinite(expectedReturnRate) || !isFinitePositive(targetYears)) {
+    return { requiredMonthlySavings: 0, totalInvested: 0, futureCurrentSavingsValue: 0 };
+  }
+
+  const safeTarget = Math.max(0, targetAmount);
+  const safeCurrent = Math.max(0, currentSavings);
+  const safeRate = Math.max(0, expectedReturnRate);
+  const months = Math.round(targetYears * 12);
+  const i = safeRate / (12 * 100);
+  const futureCurrentSavingsValue = safeCurrent * Math.pow(1 + safeRate / 100, targetYears);
+  const remainingTarget = Math.max(0, safeTarget - futureCurrentSavingsValue);
 
   let requiredMonthlySavings = 0;
   if (remainingTarget > 0 && months > 0) {
@@ -550,7 +612,7 @@ export function calculateSavings(
 
   return {
     requiredMonthlySavings: Math.round(requiredMonthlySavings),
-    totalInvested: Math.round(currentSavings + requiredMonthlySavings * months),
+    totalInvested: Math.round(safeCurrent + requiredMonthlySavings * months),
     futureCurrentSavingsValue: Math.round(futureCurrentSavingsValue),
   };
 }
@@ -566,10 +628,12 @@ export function calculateEmergencyFund(
   minimumFund: number;
   robustFund: number;
 } {
+  const safeExp = Number.isFinite(monthlyExpenses) ? Math.max(0, monthlyExpenses) : 0;
+  const safeMonths = Number.isFinite(targetMonths) ? Math.max(1, targetMonths) : 6;
   return {
-    recommendedEmergencyFund: Math.round(monthlyExpenses * targetMonths),
-    minimumFund: Math.round(monthlyExpenses * 3),
-    robustFund: Math.round(monthlyExpenses * 12),
+    recommendedEmergencyFund: Math.round(safeExp * safeMonths),
+    minimumFund: Math.round(safeExp * 3),
+    robustFund: Math.round(safeExp * 12),
   };
 }
 
@@ -585,8 +649,8 @@ export function calculateNetWorth(
   netWorth: number;
   debtToAssetRatio: number;
 } {
-  const totalAssets = assets.reduce((sum, a) => sum + Math.max(0, a.value || 0), 0);
-  const totalLiabilities = liabilities.reduce((sum, l) => sum + Math.max(0, l.value || 0), 0);
+  const totalAssets = assets.reduce((sum, a) => sum + (Number.isFinite(a.value) ? Math.max(0, a.value) : 0), 0);
+  const totalLiabilities = liabilities.reduce((sum, l) => sum + (Number.isFinite(l.value) ? Math.max(0, l.value) : 0), 0);
   const netWorth = totalAssets - totalLiabilities;
   const debtToAssetRatio = totalAssets > 0 ? (totalLiabilities / totalAssets) * 100 : 0;
 
@@ -606,10 +670,11 @@ export function calculate503020(monthlyNetIncome: number): {
   wants: number;
   savingsAndDebt: number;
 } {
+  const safeIncome = Number.isFinite(monthlyNetIncome) ? Math.max(0, monthlyNetIncome) : 0;
   return {
-    needs: Math.round(monthlyNetIncome * 0.5),
-    wants: Math.round(monthlyNetIncome * 0.3),
-    savingsAndDebt: Math.round(monthlyNetIncome * 0.2),
+    needs: Math.round(safeIncome * 0.5),
+    wants: Math.round(safeIncome * 0.3),
+    savingsAndDebt: Math.round(safeIncome * 0.2),
   };
 }
 
@@ -617,6 +682,7 @@ export function calculate503020(monthlyNetIncome: number): {
  * 17. Percentage Calculator
  */
 export function calculatePercentage(valA: number, valB: number, type: 'percent_of' | 'is_what_percent' | 'percent_change'): number {
+  if (!Number.isFinite(valA) || !Number.isFinite(valB)) return 0;
   if (type === 'percent_of') {
     return Math.round((valA / 100) * valB * 100) / 100;
   } else if (type === 'is_what_percent') {
@@ -638,9 +704,14 @@ export function calculateDiscount(originalPrice: number, discountPercent: number
   taxAmount: number;
   finalPrice: number;
 } {
-  const savedAmount = (originalPrice * discountPercent) / 100;
+  if (!Number.isFinite(originalPrice) || !Number.isFinite(discountPercent) || !Number.isFinite(taxPercent) || originalPrice < 0) {
+    return { savedAmount: 0, priceAfterDiscount: 0, taxAmount: 0, finalPrice: 0 };
+  }
+  const safeDiscount = Math.min(100, Math.max(0, discountPercent));
+  const safeTax = Math.max(0, taxPercent);
+  const savedAmount = (originalPrice * safeDiscount) / 100;
   const priceAfterDiscount = originalPrice - savedAmount;
-  const taxAmount = (priceAfterDiscount * taxPercent) / 100;
+  const taxAmount = (priceAfterDiscount * safeTax) / 100;
   const finalPrice = priceAfterDiscount + taxAmount;
 
   return {
@@ -661,6 +732,9 @@ export function calculateGST(amount: number, gstRate: number, isInclusive: boole
   sgstAmount: number;
   totalAmount: number;
 } {
+  if (!Number.isFinite(amount) || !Number.isFinite(gstRate) || amount < 0 || gstRate < 0) {
+    return { originalAmount: 0, gstAmount: 0, cgstAmount: 0, sgstAmount: 0, totalAmount: 0 };
+  }
   if (isInclusive) {
     const originalAmount = (amount * 100) / (100 + gstRate);
     const gstAmount = amount - originalAmount;
@@ -773,13 +847,20 @@ export function calculateFinancialHealthScore(params: {
   }
 
   // 4. EMI to Income Ratio Score (Max 15 points, scaled to 0-100)
-  const emiToIncomeRatio = monthlyIncome > 0 ? (totalMonthlyEmi / monthlyIncome) * 100 : 0;
-  if (totalMonthlyEmi > 0 && monthlyIncome > 0) {
+  const emiToIncomeRatio = monthlyIncome > 0 ? (totalMonthlyEmi / monthlyIncome) * 100 : totalMonthlyEmi > 0 ? 100 : 0;
+  let emiScore = 90;
+  if (totalMonthlyEmi > 0 && monthlyIncome <= 0) {
+    emiScore = 40;
+    factors.push({ type: 'warning', message: 'Active loan EMIs reported with no recorded monthly income' });
+  } else if (totalMonthlyEmi > 0 && monthlyIncome > 0) {
     if (emiToIncomeRatio <= 25) {
+      emiScore = 90;
       factors.push({ type: 'positive', message: `Comfortable EMI burden (${emiToIncomeRatio.toFixed(0)}% of income)` });
     } else if (emiToIncomeRatio <= 40) {
+      emiScore = 70;
       factors.push({ type: 'neutral', message: `Manageable EMI burden (${emiToIncomeRatio.toFixed(0)}% of income)` });
     } else {
+      emiScore = 40;
       factors.push({ type: 'warning', message: `EMI obligations are high (${emiToIncomeRatio.toFixed(0)}% of monthly income)` });
     }
   }
@@ -824,7 +905,7 @@ export function calculateFinancialHealthScore(params: {
     savingsScore * 0.2 +
       debtScore * 0.2 +
       emergencyFundScore * 0.2 +
-      (emiToIncomeRatio > 40 ? 40 : emiToIncomeRatio > 25 ? 70 : 90) * 0.15 +
+      emiScore * 0.15 +
       goalsScore * 0.15 +
       investmentScore * 0.1
   );
@@ -1096,30 +1177,37 @@ export function calculateFIRE(
   fatFireNumber: number;
   yearsToRetirement: number;
   yearsToFire: number;
+  fireReached: boolean;
   targetMonthlyExpenseAtRetirement: number;
   trajectory: FIRETrajectoryPoint[];
   canRetireNow: boolean;
 } {
-  const curAge = Math.max(18, currentAge);
-  const retAge = Math.max(curAge, retirementAge);
+  const curAge = Math.max(18, Math.min(84, Number.isFinite(currentAge) ? currentAge : 30));
+  const retAge = Math.max(curAge, Math.min(85, Number.isFinite(retirementAge) ? retirementAge : 50));
   const yearsToRet = retAge - curAge;
 
-  const annualExpensesCurrent = monthlyExpenses * 12;
-  const infFactor = Math.pow(1 + inflationRate / 100, yearsToRet);
+  const safeExpenses = Number.isFinite(monthlyExpenses) ? Math.max(0, monthlyExpenses) : 0;
+  const safeSavings = Number.isFinite(monthlySavings) ? Math.max(0, monthlySavings) : 0;
+  const safeNetWorth = Number.isFinite(currentNetWorth) ? currentNetWorth : 0;
+  const safeReturn = Number.isFinite(expectedReturnRate) ? expectedReturnRate : 0;
+  const safeInflation = Number.isFinite(inflationRate) ? inflationRate : 0;
+
+  const annualExpensesCurrent = safeExpenses * 12;
+  const infFactor = Math.pow(1 + safeInflation / 100, yearsToRet);
   const annualExpensesAtRetirement = annualExpensesCurrent * infFactor;
 
-  const swr = safeWithdrawalRate > 0 ? safeWithdrawalRate / 100 : 0.04;
+  const swr = Number.isFinite(safeWithdrawalRate) && safeWithdrawalRate > 0 ? safeWithdrawalRate / 100 : 0.04;
   const fireNumber = Math.round(annualExpensesAtRetirement / swr);
   const leanFireNumber = Math.round(fireNumber * 0.75);
   const fatFireNumber = Math.round(fireNumber * 1.5);
 
-  const canRetireNow = currentNetWorth >= fireNumber;
+  const canRetireNow = safeNetWorth >= fireNumber;
 
   // Simulate trajectory till age 85
   const trajectory: FIRETrajectoryPoint[] = [];
-  let balance = currentNetWorth;
-  const r = expectedReturnRate / 100;
-  const inf = inflationRate / 100;
+  let balance = safeNetWorth;
+  const r = safeReturn / 100;
+  const inf = safeInflation / 100;
   const currentYear = new Date().getFullYear();
 
   let yearsToFire = -1;
@@ -1150,7 +1238,7 @@ export function calculateFIRE(
 
     if (age < retAge) {
       // Accumulation phase: returns on existing corpus + new annual savings
-      const annualSavings = monthlySavings * 12 * Math.pow(1 + inf, yearOffset);
+      const annualSavings = safeSavings * 12 * Math.pow(1 + inf, yearOffset);
       balance = balance * (1 + r) + annualSavings;
     } else {
       // Decumulation / Retirement phase: returns minus living expenses
@@ -1158,16 +1246,15 @@ export function calculateFIRE(
     }
   }
 
-  if (yearsToFire === -1) {
-    yearsToFire = Math.max(0, retAge - curAge);
-  }
+  const fireReached = yearsToFire !== -1;
 
   return {
     fireNumber,
     leanFireNumber,
     fatFireNumber,
     yearsToRetirement: yearsToRet,
-    yearsToFire,
+    yearsToFire: fireReached ? yearsToFire : -1,
+    fireReached,
     targetMonthlyExpenseAtRetirement: Math.round(annualExpensesAtRetirement / 12),
     trajectory,
     canRetireNow,
@@ -1196,22 +1283,25 @@ export interface SubscriptionsSummary {
   count: number;
 }
 
+export const SUBSCRIPTION_KEYWORD_REGEX =
+  /\b(netflix|spotify|prime|youtube|hotstar|gym|wifi|broadband|rent|electricity|water|gas|insurance|icloud|google|adobe|patreon|sip|duolingo|aws|chatgpt|openai|hulu|disney|apple)\b/i;
+
 export function detectSubscriptions(transactions: Transaction[]): SubscriptionsSummary {
   const seriesMap = new Map<string, { latestTx: Transaction; count: number; isExplicit: boolean }>();
 
   transactions
     .filter((t) => t.type === 'expense' && t.amount > 0)
     .forEach((t) => {
-      const descLower = (t.description || t.category || '').toLowerCase().trim();
+      const cleanDesc = (t.description || '').trim();
+      const descLower = (cleanDesc || t.category || '').toLowerCase();
       const isExplicit = Boolean(t.isRecurring);
-      const hasKeyword = /netflix|spotify|prime|youtube|hotstar|gym|wifi|broadband|rent|electricity|water|gas|insurance|icloud|google|adobe|patreon|sip|duolingo|aws|chatgpt|openai|hulu|disney|apple/i.test(
-        descLower
-      );
+      const hasKeyword = SUBSCRIPTION_KEYWORD_REGEX.test(descLower);
 
       if (isExplicit || hasKeyword) {
-        const key = descLower;
+        // Group distinct recurring series by description; keep empty-description entries separate by id
+        const key = cleanDesc ? cleanDesc.toLowerCase() : `${(t.category || 'other').toLowerCase()}:${t.id}`;
         const existing = seriesMap.get(key);
-        if (!existing || new Date(t.date).getTime() > new Date(existing.latestTx.date).getTime()) {
+        if (!existing || parseDateSafe(t.date).getTime() > parseDateSafe(existing.latestTx.date).getTime()) {
           seriesMap.set(key, {
             latestTx: t,
             count: (existing?.count || 0) + 1,
@@ -1394,7 +1484,10 @@ export function calculateGoalsPace(goals: Goal[], monthlySavings: number = 0): G
 
     totalRemainingAmount += remaining;
 
-    const tDate = g.targetDate ? new Date(g.targetDate) : new Date(now.getFullYear() + 1, now.getMonth(), 1);
+    const parsedDate = g.targetDate ? parseDateSafe(g.targetDate) : null;
+    const tDate = parsedDate && !isNaN(parsedDate.getTime())
+      ? parsedDate
+      : new Date(now.getFullYear() + 1, now.getMonth(), 1);
     const rawMonths = (tDate.getFullYear() - now.getFullYear()) * 12 + (tDate.getMonth() - now.getMonth());
     const isOverdue = rawMonths < 0;
     const monthsLeft = Math.max(1, rawMonths);
@@ -1526,19 +1619,24 @@ export function calculateDebtFreedomForecast(
 
   let withPrepayment: DebtFreedomForecast['withPrepayment'] = undefined;
 
-  const extra = Math.max(0, extraMonthlyPrepayment || 0);
+  const extra = Number.isFinite(extraMonthlyPrepayment) ? Math.max(0, extraMonthlyPrepayment) : 0;
   if (extra > 0 && totalMonthlyEmi > 0 && totalOutstanding > 0) {
-    const monthlyRate = weightedInterestRate / (12 * 100);
+    const monthlyRate = Math.max(0, weightedInterestRate) / (12 * 100);
     const newMonthlyPayment = totalMonthlyEmi + extra;
 
+    let baselineMonths = maxEmisRemaining;
     let acceleratedMonths = maxEmisRemaining;
     if (monthlyRate > 0 && newMonthlyPayment > totalOutstanding * monthlyRate) {
       // Amortization duration: n = -ln(1 - (P*r / M)) / ln(1+r)
-      const numerator = -Math.log(1 - (totalOutstanding * monthlyRate) / newMonthlyPayment);
       const denominator = Math.log(1 + monthlyRate);
+      if (totalMonthlyEmi > totalOutstanding * monthlyRate) {
+        const baseNum = -Math.log(1 - (totalOutstanding * monthlyRate) / totalMonthlyEmi);
+        baselineMonths = Math.max(1, Math.ceil(baseNum / denominator));
+      }
+      const numerator = -Math.log(1 - (totalOutstanding * monthlyRate) / newMonthlyPayment);
       acceleratedMonths = Math.min(maxEmisRemaining, Math.max(1, Math.ceil(numerator / denominator)));
     } else {
-      // Flat approximation
+      // Flat approximation when rate is 0% or EMI doesn't cover monthly interest
       acceleratedMonths = Math.min(
         maxEmisRemaining,
         Math.max(1, Math.round((totalMonthlyEmi / newMonthlyPayment) * maxEmisRemaining))
@@ -1549,10 +1647,12 @@ export function calculateDebtFreedomForecast(
     const acceleratedDate = new Date(now.getFullYear(), now.getMonth() + acceleratedMonths, 1);
     const acceleratedDebtFreeDate = `${monthNames[acceleratedDate.getMonth()]} ${acceleratedDate.getFullYear()}`;
 
-    // Estimated interest saved: (regular total payment) - (accelerated total payment)
-    const originalTotalPayment = totalMonthlyEmi * maxEmisRemaining;
-    const acceleratedTotalPayment = newMonthlyPayment * acceleratedMonths;
-    const estimatedInterestSaved = Math.max(0, Math.round(originalTotalPayment - acceleratedTotalPayment));
+    let estimatedInterestSaved = 0;
+    if (monthlyRate > 0) {
+      const baselineInterest = Math.max(0, totalMonthlyEmi * baselineMonths - totalOutstanding);
+      const acceleratedInterest = Math.max(0, newMonthlyPayment * acceleratedMonths - totalOutstanding);
+      estimatedInterestSaved = Math.max(0, Math.round(baselineInterest - acceleratedInterest));
+    }
 
     withPrepayment = {
       extraMonthly: extra,

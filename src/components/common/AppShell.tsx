@@ -1,16 +1,27 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { Navbar } from './Navbar';
 import { MobileNav } from './MobileNav';
 import { Footer } from './Footer';
-import { QuickAddModal } from '../dashboard/QuickAddModal';
-import { CommandPalette } from './CommandPalette';
 import { PwaRegister } from '../pwa/PwaRegister';
-import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { hasSupabaseConfig } from '@/lib/supabase/client';
+
+const QuickAddModal = dynamic(
+  () => import('../dashboard/QuickAddModal').then((m) => m.QuickAddModal),
+  { ssr: false }
+);
+const CommandPalette = dynamic(
+  () => import('./CommandPalette').then((m) => m.CommandPalette),
+  { ssr: false }
+);
+const KeyboardShortcutsModal = dynamic(
+  () => import('./KeyboardShortcutsModal').then((m) => m.KeyboardShortcutsModal),
+  { ssr: false }
+);
 
 const PROTECTED_ROUTES = [
   '/',
@@ -35,6 +46,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   // Global keyboard shortcuts & hotkey sequences
   useEffect(() => {
+    if (pathname === '/auth') return;
+
     let lastKey = '';
     let lastKeyTime = 0;
 
@@ -46,7 +59,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         return;
       }
 
-      // Ignore single-key shortcuts when typing inside form controls
+      // Ignore single-key shortcuts when a modal/dialog is open or typing inside form controls
+      if (
+        isQuickAddOpen ||
+        isCommandPaletteOpen ||
+        isShortcutsOpen ||
+        document.querySelector('[role="dialog"]')
+      ) {
+        return;
+      }
+
       const activeEl = document.activeElement;
       const isInput =
         activeEl instanceof HTMLInputElement ||
@@ -108,7 +130,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [router, settings.theme, updateSettings]);
+  }, [pathname, isQuickAddOpen, isCommandPaletteOpen, isShortcutsOpen, router, settings.theme, updateSettings]);
 
   useEffect(() => {
     if (hasSupabaseConfig() && authReady && !user && isProtected) {
@@ -141,17 +163,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <main className="flex-1 pb-28 sm:pb-24 lg:pb-0">{children}</main>
       <Footer />
       <MobileNav />
-      <QuickAddModal isOpen={isQuickAddOpen} onClose={() => setIsQuickAddOpen(false)} />
-      <CommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        onOpenQuickAdd={() => setIsQuickAddOpen(true)}
-        onOpenShortcuts={() => setIsShortcutsOpen(true)}
-      />
-      <KeyboardShortcutsModal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-      />
+      {isQuickAddOpen && (
+        <QuickAddModal isOpen={isQuickAddOpen} onClose={() => setIsQuickAddOpen(false)} />
+      )}
+      {isCommandPaletteOpen && (
+        <CommandPalette
+          isOpen={isCommandPaletteOpen}
+          onClose={() => setIsCommandPaletteOpen(false)}
+          onOpenQuickAdd={() => setIsQuickAddOpen(true)}
+          onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        />
+      )}
+      {isShortcutsOpen && (
+        <KeyboardShortcutsModal
+          isOpen={isShortcutsOpen}
+          onClose={() => setIsShortcutsOpen(false)}
+        />
+      )}
     </div>
   );
 };

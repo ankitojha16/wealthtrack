@@ -151,6 +151,7 @@ export {
   standardizeDate,
   parseTransactionsCSV,
   autoCategorizeMerchant,
+  partitionDuplicateTransactions,
   type CSVParseResult,
 } from './csv-parser';
 

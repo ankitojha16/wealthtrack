@@ -325,3 +325,38 @@ export function parseTransactionsCSV(csvText: string): CSVParseResult {
     autoCategorizedCount,
   };
 }
+
+type TransactionFingerprintInput = Pick<Transaction, 'date' | 'type' | 'amount' | 'description'>;
+
+function buildTransactionFingerprint(tx: TransactionFingerprintInput): string {
+  const normDesc = (tx.description || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const cents = Math.round(Math.abs(tx.amount || 0) * 100);
+  return `${tx.date}|${tx.type}|${cents}|${normDesc}`;
+}
+
+/**
+ * Partition incoming CSV transactions against existing ledger records
+ * to identify likely duplicate entries when re-importing statements.
+ */
+export function partitionDuplicateTransactions<T extends TransactionFingerprintInput>(
+  incoming: T[],
+  existing: TransactionFingerprintInput[]
+): {
+  uniqueTransactions: T[];
+  duplicateIndices: number[];
+} {
+  const existingKeys = new Set(existing.map(buildTransactionFingerprint));
+  const uniqueTransactions: T[] = [];
+  const duplicateIndices: number[] = [];
+
+  incoming.forEach((tx, index) => {
+    if (existingKeys.has(buildTransactionFingerprint(tx))) {
+      duplicateIndices.push(index);
+    } else {
+      uniqueTransactions.push(tx);
+    }
+  });
+
+  return { uniqueTransactions, duplicateIndices };
+}
+

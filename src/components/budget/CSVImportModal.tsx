@@ -1,9 +1,14 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Modal } from '@/components/common/Modal';
 import { Transaction } from '@/types';
-import { parseTransactionsCSV, CSVParseResult, downloadFile } from '@/lib/export-import';
+import {
+  parseTransactionsCSV,
+  CSVParseResult,
+  downloadFile,
+  partitionDuplicateTransactions,
+} from '@/lib/export-import';
 import { formatCurrency } from '@/lib/formatters';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from '@/lib/data/categories';
@@ -30,12 +35,13 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   onClose,
   onImportComplete,
 }) => {
-  const { addTransactionsBulk, settings } = useFinance();
+  const { addTransactionsBulk, transactions, settings } = useFinance();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [fileName, setFileName] = useState<string>('');
   const [parseResult, setParseResult] = useState<CSVParseResult | null>(null);
   const [parsedTransactions, setParsedTransactions] = useState<Omit<Transaction, 'id' | 'createdAt' | 'updatedAt'>[]>([]);
+  const [skipDuplicates, setSkipDuplicates] = useState<boolean>(true);
   const [showAllRows, setShowAllRows] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [importStatus, setImportStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -47,6 +53,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     setFileName('');
     setParseResult(null);
     setParsedTransactions([]);
+    setSkipDuplicates(true);
     setShowAllRows(false);
     setIsProcessing(false);
     setImportStatus('idle');
@@ -108,6 +115,14 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     });
   };
 
+  const { uniqueTransactions, duplicateIndices } = useMemo(
+    () => partitionDuplicateTransactions(parsedTransactions, transactions),
+    [parsedTransactions, transactions]
+  );
+
+  const duplicateIndexSet = useMemo(() => new Set(duplicateIndices), [duplicateIndices]);
+  const transactionsToImport = skipDuplicates ? uniqueTransactions : parsedTransactions;
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -134,12 +149,12 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   };
 
   const handleImport = async () => {
-    if (parsedTransactions.length === 0) return;
+    if (transactionsToImport.length === 0) return;
 
     try {
       setIsProcessing(true);
       setErrorMessage('');
-      const imported = await addTransactionsBulk(parsedTransactions);
+      const imported = await addTransactionsBulk(transactionsToImport);
       setImportedCount(imported.length);
       setImportStatus('success');
       if (onImportComplete) {
@@ -165,9 +180,9 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     downloadFile(sample, 'wealthtrack_sample_transactions.csv', 'text/csv');
   };
 
-  const totalIncomeCount = parsedTransactions.filter((t) => t.type === 'income').length;
-  const totalExpenseCount = parsedTransactions.filter((t) => t.type === 'expense').length;
-  const totalAmount = parsedTransactions.reduce((acc, t) => acc + (t.type === 'income' ? t.amount : -t.amount), 0);
+  const totalIncomeCount = transactionsToImport.filter((t) => t.type === 'income').length;
+  const totalExpenseCount = transactionsToImport.filter((t) => t.type === 'expense').length;
+  const totalAmount = transactionsToImport.reduce((acc, t) => acc + (t.type === 'income' ? t.amount : -t.amount), 0);
 
   return (
     <Modal
@@ -200,7 +215,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
               <button
                 type="button"
                 onClick={handleImport}
-                disabled={!parseResult || parseResult.transactions.length === 0 || isProcessing}
+                disabled={!parseResult || transactionsToImport.length === 0 || isProcessing}
                 className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-sky-500/20 transition-all"
               >
                 {isProcessing ? (
@@ -211,7 +226,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                 ) : (
                   <>
                     <UploadCloud className="w-3.5 h-3.5" />
-                    <span>Import {parseResult?.transactions.length || 0} Transactions</span>
+                    <span>Import {transactionsToImport.length} Transactions</span>
                   </>
                 )}
               </button>
@@ -287,9 +302,12 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2">
                   <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-center">
-                    <span className="block text-[10px] uppercase font-bold text-slate-500">Total Rows</span>
+                    <span className="block text-[10px] uppercase font-bold text-slate-500">Ready to Import</span>
                     <span className="text-sm font-black text-slate-900 dark:text-white">
-                      {parsedTransactions.length}
+                      {transactionsToImport.length}
+                      {duplicateIndices.length > 0 && (
+                        <span className="text-[10px] font-semibold text-slate-400 ml-1">/ {parsedTransactions.length}</span>
+                      )}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-center border border-emerald-200/50 dark:border-emerald-800/50">
@@ -305,6 +323,26 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {duplicateIndices.length > 0 && (
+                  <label className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-3 cursor-pointer">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        Detected <strong>{duplicateIndices.length}</strong> transaction{duplicateIndices.length > 1 ? 's' : ''} already in your ledger.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 font-bold">
+                      <input
+                        type="checkbox"
+                        checked={skipDuplicates}
+                        onChange={(e) => setSkipDuplicates(e.target.checked)}
+                        className="rounded border-amber-400 text-sky-600 focus:ring-sky-500"
+                      />
+                      <span>Skip duplicates</span>
+                    </div>
+                  </label>
+                )}
 
                 {parseResult.autoCategorizedCount > 0 && (
                   <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-[11px] text-purple-700 dark:text-purple-300 flex items-center justify-between">
@@ -362,8 +400,14 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                         {(showAllRows ? parsedTransactions : parsedTransactions.slice(0, 10)).map((tx, idx) => {
                           const categoryOptions = tx.type === 'income' ? DEFAULT_INCOME_CATEGORIES : DEFAULT_EXPENSE_CATEGORIES;
+                          const isDuplicate = duplicateIndexSet.has(idx);
                           return (
-                            <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                            <tr
+                              key={idx}
+                              className={`hover:bg-slate-50/50 dark:hover:bg-slate-800/30 ${
+                                isDuplicate && skipDuplicates ? 'opacity-50' : ''
+                              }`}
+                            >
                               <td className="p-2 text-slate-500 whitespace-nowrap">{tx.date}</td>
                               <td className="p-2 whitespace-nowrap">
                                 <span
@@ -395,7 +439,14 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                                   )}
                                 </select>
                               </td>
-                              <td className="p-2 text-slate-600 dark:text-slate-400 truncate max-w-[140px]">{tx.description}</td>
+                              <td className="p-2 text-slate-600 dark:text-slate-400 max-w-[160px]">
+                                <span className="truncate block">{tx.description}</span>
+                                {isDuplicate && (
+                                  <span className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                                    Already in ledger
+                                  </span>
+                                )}
+                              </td>
                               <td className={`p-2 text-right font-bold whitespace-nowrap ${
                                 tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
                               }`}>

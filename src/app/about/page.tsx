@@ -53,10 +53,10 @@ export default function AboutPage() {
             <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600">
               <Lock className="w-5 h-5" />
             </div>
-            <h4 className="text-sm font-black text-slate-900 dark:text-white">Zero API Dependency</h4>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              We never connect to live stock market APIs or banking scrapers. Your investment numbers are maintained by
-              you with complete timestamp transparency.
+            <h4 className="text-sm font-black text-slate-900 dark:text-white">Privacy-First Local Core</h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              We never scrape bank accounts or sell personal data. Live stock quotes are fetched only on demand via
+              server-side proxies, while optional Supabase RLS cloud sync stays strictly user-isolated.
             </p>
           </div>
 

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import dynamic from 'next/dynamic';
+import { useSearchParams } from 'next/navigation';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { formatCurrency, formatPercent, formatDate, formatMonthYear, getCurrentMonthYearString } from '@/lib/formatters';
 import { LineTrendChart } from '@/components/charts/LineTrendChart';
@@ -43,7 +44,14 @@ const CHART_PALETTE = [
   '#eab308',
 ];
 
-export default function ReportsPage() {
+type ReportTab = 'overview' | 'monthly' | 'health' | 'tax';
+
+function isValidReportTab(tab: string | null): tab is ReportTab {
+  return tab === 'overview' || tab === 'monthly' || tab === 'health' || tab === 'tax';
+}
+
+function ReportsPageContent() {
+  const searchParams = useSearchParams();
   const {
     transactions,
     investments,
@@ -72,7 +80,16 @@ export default function ReportsPage() {
     [liquidAssets, monthlyExpenses, totalMonthlyEmi]
   );
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'monthly' | 'health' | 'tax'>('overview');
+  const tabParam = searchParams?.get('tab') ?? null;
+  const [activeTab, setActiveTab] = useState<ReportTab>(
+    isValidReportTab(tabParam) ? tabParam : 'overview'
+  );
+
+  useEffect(() => {
+    if (isValidReportTab(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
 
   // Month selector for Monthly report
   const currentMonthYear = getCurrentMonthYearString();
@@ -866,5 +883,13 @@ export default function ReportsPage() {
       {activeTab === 'tax' && <TaxRegimeComparator />}
       </div>
     </div>
+  );
+}
+
+export default function ReportsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ReportsPageContent />
+    </Suspense>
   );
 }

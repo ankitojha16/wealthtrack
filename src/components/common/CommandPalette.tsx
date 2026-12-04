@@ -96,7 +96,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     // Navigation Additions
     { id: 'nav-curr-converter', category: 'Navigation', title: 'Multi-Currency Converter', subtitle: 'Live conversion across 9 global reserve currencies (USD, INR, EUR, etc.)', icon: Coins, action: () => router.push('/tools/currency-converter') },
-    { id: 'nav-runway', category: 'Navigation', title: 'Emergency Runway & Cash Cushion', subtitle: 'Audit true survival months (expenses + debt EMIs)', icon: ShieldCheck, action: () => router.push('/reports') },
+    { id: 'nav-runway', category: 'Navigation', title: 'Emergency Runway & Cash Cushion', subtitle: 'Audit true survival months (expenses + debt EMIs)', icon: ShieldCheck, action: () => router.push('/reports?tab=health') },
+    { id: 'nav-tax', category: 'Navigation', title: 'Old vs New Tax Regime Optimizer', subtitle: 'Compare Indian income tax regimes, deductions & 87A rebate', icon: FileBarChart2, action: () => router.push('/reports?tab=tax') },
     { id: 'nav-subs', category: 'Navigation', title: 'Subscriptions & Recurring Burn', subtitle: 'Auto-detect and manage recurring services (Netflix, Rent, SIP)', icon: Repeat, action: () => router.push('/budget') },
 
     // Actions

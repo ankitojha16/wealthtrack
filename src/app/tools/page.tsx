@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { PieChart, CreditCard, ShieldCheck, Activity, ArrowRight, Sparkles, Flame, Coins } from 'lucide-react';
+import { PieChart, CreditCard, ShieldCheck, Activity, ArrowRight, Sparkles, Flame, Coins, Scale } from 'lucide-react';
 
 export default function ToolsCatalogPage() {
   const tools = [
@@ -21,6 +21,14 @@ export default function ToolsCatalogPage() {
       icon: Coins,
       href: '/tools/currency-converter',
       color: '#0284c7',
+    },
+    {
+      slug: 'tax-optimizer',
+      title: 'Old vs New Tax Regime Optimizer',
+      description: 'Compare tax liability under Old vs New Indian income tax regimes with Section 80C/80D/HRA & 87A rebate calculations.',
+      icon: Scale,
+      href: '/reports?tab=tax',
+      color: '#0ea5e9',
     },
     {
       slug: 'budget-planner',
@@ -51,7 +59,7 @@ export default function ToolsCatalogPage() {
       title: 'Financial Health Diagnostic Tool',
       description: 'Comprehensive 6-pillar objective audit measuring savings rate, emergency reserve, and debt burden.',
       icon: Activity,
-      href: '/reports',
+      href: '/reports?tab=health',
       color: '#8b5cf6',
     },
   ];
@@ -78,7 +86,7 @@ export default function ToolsCatalogPage() {
             <Link
               key={t.slug}
               href={t.href}
-              className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-sky-300 transition-all flex flex-col justify-between group"
+              className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-sky-300 dark:hover:border-sky-700 transition-all flex flex-col justify-between group"
             >
               <div className="space-y-3">
                 <div

@@ -3,7 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
-import { formatCurrency, formatPercent, formatDate } from '@/lib/formatters';
+import { formatCurrency, formatPercent, formatDate, getCurrentDateString, parseDateSafe } from '@/lib/formatters';
+import { calculateXIRR } from '@/lib/calculations';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { Investment, InvestmentType } from '@/types';
 import { INVESTMENT_TYPES } from '@/lib/data/categories';
@@ -158,6 +159,44 @@ export default function InvestmentsPage() {
     };
   }, [investments]);
 
+  const portfolioXirr = useMemo(() => {
+    const todayStr = getCurrentDateString();
+    const todayTime = parseDateSafe(todayStr).getTime();
+
+    const timedHoldings = investments
+      .map((inv) => {
+        let holdingDate = inv.investmentDate || '';
+        if (!holdingDate && Number.isFinite(inv.createdAt) && inv.createdAt > 0) {
+          const d = new Date(inv.createdAt);
+          holdingDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+        const dt = holdingDate ? parseDateSafe(holdingDate).getTime() : Number.NaN;
+        return { inv, holdingDate, time: dt };
+      })
+      .filter(({ inv, holdingDate, time }) => inv.investedAmount > 0 && Boolean(holdingDate) && Number.isFinite(time) && time < todayTime)
+      .sort((a, b) => a.time - b.time);
+
+    if (timedHoldings.length === 0) {
+      return { xirr: 0, status: 'failed' as const, count: 0 };
+    }
+
+    const totalTimedValue = timedHoldings.reduce(
+      (sum, { inv }) => sum + Math.max(0, inv.currentValue),
+      0
+    );
+
+    if (totalTimedValue <= 0) {
+      return { xirr: 0, status: 'failed' as const, count: timedHoldings.length };
+    }
+
+    const result = calculateXIRR([
+      ...timedHoldings.map(({ inv, holdingDate }) => ({ amount: -inv.investedAmount, date: holdingDate })),
+      { amount: totalTimedValue, date: todayStr },
+    ]);
+
+    return { ...result, count: timedHoldings.length };
+  }, [investments]);
+
   // Manual stock price refresh handler (parallelized)
   const handleRefreshStockPrices = async () => {
     if (isRefreshingStocks || stocksInvestments.length === 0) return;
@@ -298,12 +337,22 @@ export default function InvestmentsPage() {
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">Overall Return</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Overall Return</span>
+            {portfolioXirr.status === 'converged' && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border border-sky-200/70 dark:border-sky-800/70">
+                XIRR {portfolioXirr.xirr >= 0 ? '+' : ''}{formatPercent(portfolioXirr.xirr, 1)}
+              </span>
+            )}
+          </div>
           <div className={`text-2xl sm:text-3xl font-black mt-1 ${investmentReturnPercent >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
             {investmentReturnPercent >= 0 ? '+' : ''}
             {formatPercent(investmentReturnPercent, 2)}
           </div>
-          <span className="text-xs text-slate-400 mt-1 block">Across {investments.length} holdings</span>
+          <span className="text-xs text-slate-400 mt-1 block">
+            Across {investments.length} holdings
+            {portfolioXirr.status === 'converged' ? ` • Annualized (${portfolioXirr.count} timed)` : ''}
+          </span>
         </div>
       </div>
 

@@ -8,7 +8,7 @@ import { formatCurrency, formatPercent, formatDate, formatMonthYear, getCurrentM
 import { LineTrendChart } from '@/components/charts/LineTrendChart';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { BarComparisonChart } from '@/components/charts/BarComparisonChart';
-import { calculateEmergencyRunway } from '@/lib/calculations';
+import { calculateEmergencyRunway, computeMonthlyCashflowHistory } from '@/lib/calculations';
 import {
   FileBarChart2,
   Calendar,
@@ -149,6 +149,16 @@ function ReportsPageContent() {
         value: s.netWorth,
       })),
     [snapshots]
+  );
+
+  // Trailing 6-month cashflow trend anchored to selectedMonth
+  const sixMonthCashflow = useMemo(
+    () => computeMonthlyCashflowHistory(transactions, selectedMonth, 6),
+    [transactions, selectedMonth]
+  );
+  const maxSixMonthFlow = useMemo(
+    () => Math.max(...sixMonthCashflow.map((m) => Math.max(m.income, m.expenses)), 1),
+    [sixMonthCashflow]
   );
 
   // Investment distribution data
@@ -648,6 +658,84 @@ function ReportsPageContent() {
                   {formatCurrency(netCashFlow, { symbol: settings.currencySymbol })}
                 </span>
               </div>
+            </div>
+          </div>
+
+          {/* 6-Month Cashflow & Savings Trajectory */}
+          <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  6-Month Cashflow &amp; Savings Trajectory
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Income vs. expenses trend leading up to {formatMonthYear(selectedMonth)}
+                </p>
+              </div>
+              <div className="flex items-center gap-4 text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                  Income
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                  Expenses
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {sixMonthCashflow.map((point) => {
+                const incomeWidth = Math.min(100, Math.round((point.income / maxSixMonthFlow) * 100));
+                const expenseWidth = Math.min(100, Math.round((point.expenses / maxSixMonthFlow) * 100));
+                const isSelected = point.monthYear === selectedMonth;
+                return (
+                  <button
+                    key={point.monthYear}
+                    type="button"
+                    onClick={() => setSelectedMonth(point.monthYear)}
+                    className={`w-full text-left p-3 rounded-2xl border transition-all ${
+                      isSelected
+                        ? 'bg-sky-50/60 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800'
+                        : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {formatMonthYear(point.monthYear)}
+                      </span>
+                      <div className="flex items-center gap-3 text-[11px] font-bold">
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          +{formatCurrency(point.income, { symbol: settings.currencySymbol, compact: true })}
+                        </span>
+                        <span className="text-rose-600 dark:text-rose-400">
+                          -{formatCurrency(point.expenses, { symbol: settings.currencySymbol, compact: true })}
+                        </span>
+                        <span className={point.netSavings >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-amber-600 dark:text-amber-400'}>
+                          Net {point.netSavings >= 0 ? '+' : ''}
+                          {formatCurrency(point.netSavings, { symbol: settings.currencySymbol, compact: true })}
+                          {point.income > 0 ? ` (${point.savingsRate}%)` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="w-full h-2 bg-slate-200/70 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                          style={{ width: `${incomeWidth}%` }}
+                        />
+                      </div>
+                      <div className="w-full h-2 bg-slate-200/70 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-rose-500 rounded-full transition-all duration-500"
+                          style={{ width: `${expenseWidth}%` }}
+                        />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

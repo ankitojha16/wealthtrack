@@ -159,6 +159,20 @@ export default function BudgetPage() {
       });
   }, [transactions, filterPeriod, selectedMonth, filterType, filterCategory, search, sortBy]);
 
+  const filteredSummary = useMemo(() => {
+    let income = 0;
+    let expenses = 0;
+    for (const tx of filteredTransactions) {
+      if (tx.type === 'income') income += tx.amount || 0;
+      else if (tx.type === 'expense') expenses += tx.amount || 0;
+    }
+    return {
+      income,
+      expenses,
+      net: income - expenses,
+    };
+  }, [filteredTransactions]);
+
   const donutSegments = useMemo(
     () =>
       Object.entries(expenseByCategory).map(([label, value]) => ({
@@ -514,17 +528,19 @@ export default function BudgetPage() {
             <button
               type="button"
               onClick={() => exportTransactionsCSV(filteredTransactions)}
+              disabled={filteredTransactions.length === 0}
+              aria-label="Export filtered transactions as CSV"
               title="Download CSV of current filtered transactions"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>CSV</span>
+              <span>Export CSV ({filteredTransactions.length})</span>
             </button>
           </div>
         </div>
 
-        {/* Search bar */}
-        <div className="py-3">
+        {/* Search bar & Filtered Ledger Summary */}
+        <div className="py-3 space-y-2.5">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -536,6 +552,26 @@ export default function BudgetPage() {
               className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:ring-2 focus:ring-sky-500"
             />
           </div>
+
+          {filteredTransactions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 text-[11px]">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                Showing <strong>{filteredTransactions.length}</strong> transaction{filteredTransactions.length === 1 ? '' : 's'}
+              </span>
+              <div className="flex flex-wrap items-center gap-3 font-bold">
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  Income +{formatCurrency(filteredSummary.income, { symbol: settings.currencySymbol })}
+                </span>
+                <span className="text-rose-600 dark:text-rose-400">
+                  Expense -{formatCurrency(filteredSummary.expenses, { symbol: settings.currencySymbol })}
+                </span>
+                <span className={filteredSummary.net >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-amber-600 dark:text-amber-400'}>
+                  Net {filteredSummary.net >= 0 ? '+' : ''}
+                  {formatCurrency(filteredSummary.net, { symbol: settings.currencySymbol })}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Table / List */}

@@ -1675,3 +1675,72 @@ export function calculateDebtFreedomForecast(
     withPrepayment,
   };
 }
+
+/**
+ * 27. Multi-Month Cashflow & Savings Trajectory Engine
+ */
+export interface MonthlyCashflowPoint {
+  monthYear: string;
+  income: number;
+  expenses: number;
+  netSavings: number;
+  savingsRate: number;
+}
+
+export function computeMonthlyCashflowHistory(
+  transactions: Pick<Transaction, 'type' | 'amount' | 'date'>[],
+  anchorMonthYear?: string,
+  monthsCount: number = 6
+): MonthlyCashflowPoint[] {
+  const safeCount = Number.isFinite(monthsCount) ? Math.max(1, Math.min(24, Math.round(monthsCount))) : 6;
+  const now = new Date();
+  let anchorYear = now.getFullYear();
+  let anchorMonthIndex = now.getMonth();
+
+  if (anchorMonthYear) {
+    const match = anchorMonthYear.trim().match(/^(\d{4})-(\d{2})$/);
+    if (match) {
+      const y = Number(match[1]);
+      const m = Number(match[2]);
+      if (m >= 1 && m <= 12) {
+        anchorYear = y;
+        anchorMonthIndex = m - 1;
+      }
+    }
+  }
+
+  const buckets = new Map<string, { income: number; expenses: number }>();
+  const monthKeys: string[] = [];
+
+  for (let offset = safeCount - 1; offset >= 0; offset--) {
+    const d = new Date(anchorYear, anchorMonthIndex - offset, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    monthKeys.push(key);
+    buckets.set(key, { income: 0, expenses: 0 });
+  }
+
+  for (const tx of transactions) {
+    if (!tx.date || tx.date.length < 7) continue;
+    const bucket = buckets.get(tx.date.substring(0, 7));
+    if (!bucket) continue;
+    const amt = Number.isFinite(tx.amount) ? Math.max(0, tx.amount) : 0;
+    if (tx.type === 'income') bucket.income += amt;
+    else if (tx.type === 'expense') bucket.expenses += amt;
+  }
+
+  return monthKeys.map((monthYear) => {
+    const bucket = buckets.get(monthYear)!;
+    const income = Math.round(bucket.income);
+    const expenses = Math.round(bucket.expenses);
+    const netSavings = income - expenses;
+    const savingsRate = income > 0 ? Math.round((netSavings / income) * 1000) / 10 : 0;
+    return {
+      monthYear,
+      income,
+      expenses,
+      netSavings,
+      savingsRate,
+    };
+  });
+}
+

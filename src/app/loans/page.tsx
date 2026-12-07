@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useFinance } from '@/lib/context/FinanceContext';
 import { formatCurrency, formatPercent, formatDate } from '@/lib/formatters';
 import { Loan } from '@/types';
-import { calculateDebtFreedomForecast } from '@/lib/calculations';
+import { calculateDebtFreedomForecast, calculateDebtPayoffStrategies } from '@/lib/calculations';
 import {
   CreditCard,
   Plus,
@@ -45,11 +45,17 @@ export default function LoansPage() {
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [amortizationLoan, setAmortizationLoan] = useState<Loan | null>(null);
   const [extraMonthlyPrepayment, setExtraMonthlyPrepayment] = useState<number>(0);
+  const [payoffStrategy, setPayoffStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
   const [payingLoanId, setPayingLoanId] = useState<string | null>(null);
 
   const forecast = React.useMemo(
     () => calculateDebtFreedomForecast(loans, extraMonthlyPrepayment),
     [loans, extraMonthlyPrepayment]
+  );
+
+  const debtStrategies = React.useMemo(
+    () => calculateDebtPayoffStrategies(loans),
+    [loans]
   );
 
   // Aggregate metrics
@@ -172,6 +178,22 @@ export default function LoansPage() {
                   {opt.label}
                 </button>
               ))}
+              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1">
+                <span className="text-[11px] font-bold text-slate-400">+{currency}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  aria-label="Custom extra prepayment per month"
+                  value={extraMonthlyPrepayment || ''}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    setExtraMonthlyPrepayment(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                  }}
+                  placeholder="Custom"
+                  className="w-20 bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 
@@ -256,6 +278,82 @@ export default function LoansPage() {
                 Tip: Contributing just 1 extra EMI each year or prepaying high-interest personal loans first (Debt Avalanche) can significantly pull forward your debt-free milestone.
               </span>
             </p>
+          )}
+
+          {/* Payoff Priority Strategy (Avalanche vs. Snowball) */}
+          {debtStrategies.avalanche.length > 0 && (
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                    Payoff Priority Strategy
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {payoffStrategy === 'avalanche'
+                      ? 'Avalanche: targets highest interest rate first to minimize total interest cost.'
+                      : 'Snowball: targets smallest balance first for quick momentum and freed cashflow.'}
+                  </p>
+                </div>
+                <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold self-start sm:self-auto">
+                  <button
+                    type="button"
+                    aria-pressed={payoffStrategy === 'avalanche'}
+                    onClick={() => setPayoffStrategy('avalanche')}
+                    className={`px-3 py-1 rounded-lg transition-all ${
+                      payoffStrategy === 'avalanche'
+                        ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                    }`}
+                  >
+                    Avalanche (Max Savings)
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={payoffStrategy === 'snowball'}
+                    onClick={() => setPayoffStrategy('snowball')}
+                    className={`px-3 py-1 rounded-lg transition-all ${
+                      payoffStrategy === 'snowball'
+                        ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                    }`}
+                  >
+                    Snowball (Quick Wins)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {(payoffStrategy === 'avalanche' ? debtStrategies.avalanche : debtStrategies.snowball).map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-2xl border text-xs flex items-center justify-between gap-2 ${
+                      idx === 0
+                        ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/80'
+                        : 'bg-slate-50 dark:bg-slate-800/40 border-slate-100 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
+                          idx === 0
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}>
+                          #{idx + 1}
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white truncate">{item.name}</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                        {item.interestRate.toFixed(1)}% p.a. • {item.emisRemaining} EMIs left
+                      </span>
+                    </div>
+                    <span className="font-black text-rose-600 dark:text-rose-400 shrink-0">
+                      {formatCurrency(item.outstandingAmount, { symbol: settings.currencySymbol, compact: true })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

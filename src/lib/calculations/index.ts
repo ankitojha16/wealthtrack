@@ -1744,3 +1744,64 @@ export function computeMonthlyCashflowHistory(
   });
 }
 
+/**
+ * 28. Debt Payoff Priority Strategies (Avalanche vs. Snowball)
+ */
+export interface DebtPayoffStrategyItem {
+  id: string;
+  name: string;
+  outstandingAmount: number;
+  interestRate: number;
+  monthlyEmi: number;
+  emisRemaining: number;
+}
+
+export interface DebtPayoffStrategies {
+  avalanche: DebtPayoffStrategyItem[];
+  snowball: DebtPayoffStrategyItem[];
+  topAvalancheLoan: DebtPayoffStrategyItem | null;
+  topSnowballLoan: DebtPayoffStrategyItem | null;
+}
+
+export function calculateDebtPayoffStrategies(loans: Loan[]): DebtPayoffStrategies {
+  const active: DebtPayoffStrategyItem[] = loans
+    .filter((l) => (l.outstandingAmount || 0) > 0 && (l.emisRemaining || 0) > 0)
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      outstandingAmount: l.outstandingAmount,
+      interestRate: Number.isFinite(l.interestRate) ? Math.max(0, l.interestRate!) : 0,
+      monthlyEmi: l.monthlyEmi || 0,
+      emisRemaining: l.emisRemaining || 0,
+    }));
+
+  if (active.length === 0) {
+    return {
+      avalanche: [],
+      snowball: [],
+      topAvalancheLoan: null,
+      topSnowballLoan: null,
+    };
+  }
+
+  // Avalanche: highest interest rate first; tie-break by smallest balance for faster momentum
+  const avalanche = [...active].sort((a, b) => {
+    if (b.interestRate !== a.interestRate) return b.interestRate - a.interestRate;
+    return a.outstandingAmount - b.outstandingAmount;
+  });
+
+  // Snowball: smallest balance first; tie-break by highest interest rate
+  const snowball = [...active].sort((a, b) => {
+    if (a.outstandingAmount !== b.outstandingAmount) return a.outstandingAmount - b.outstandingAmount;
+    return b.interestRate - a.interestRate;
+  });
+
+  return {
+    avalanche,
+    snowball,
+    topAvalancheLoan: avalanche[0] || null,
+    topSnowballLoan: snowball[0] || null,
+  };
+}
+
+

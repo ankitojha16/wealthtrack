@@ -30,6 +30,10 @@ const TaxRegimeComparator = dynamic(
   () => import('@/components/reports/TaxRegimeComparator').then((m) => m.TaxRegimeComparator),
   { ssr: false }
 );
+const BalanceSheetManager = dynamic(
+  () => import('@/components/reports/BalanceSheetManager').then((m) => m.BalanceSheetManager),
+  { ssr: false }
+);
 
 const CHART_PALETTE = [
   '#0284c7',
@@ -501,6 +505,8 @@ function ReportsPageContent() {
               </div>
             </div>
           </div>
+
+          <BalanceSheetManager />
 
           {/* Report Charts (Section 17) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
